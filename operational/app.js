@@ -1811,7 +1811,7 @@ const App = (() => {
     const meta = state.inventoryMeta[item?.id] || {};
     return {
       code: String(meta.code || productAcronym(item?.name)).toUpperCase(),
-      costPrice: Math.max(0, Number(meta.costPrice || 0)),
+      costPrice: Math.max(0, Number(window.MaterialsPanel?.unitCost(item?.id) ?? meta.costPrice ?? 0)),
       finalProductionCost: meta.finalProductionCost,
       stock: Math.max(0, Number(meta.stock || 0)),
       minStock: Math.max(0, Number(meta.minStock ?? 5)),

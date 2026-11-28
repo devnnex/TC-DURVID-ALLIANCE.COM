@@ -44,9 +44,9 @@ CREATE OR REPLACE PACKAGE BODY alliance_operations_sales AS
         IF prep.get_number('quantity')<>line.get_number('quantity') THEN alliance_security.fail(409,'ACCOUNT_CHANGED','El consumo cambió. Actualiza antes de cobrar.');END IF;
         prep.put('status','sold');prep.put('saleId',sale_id);alliance_operations.put_row(u,b,l,'preparations',line.get_string('id'),prep);
       END IF;
-      line.put('recipeId',recipe.get_string('recipeId'));parts:=recipe.get_array('lines');line.put('recipeConsumption',parts);lines.put(i,line,TRUE);
+      line.put('recipeId',recipe.get_string('recipeId'));IF prep IS NOT NULL AND prep.get_string('saleId')=sale_id THEN parts:=JSON_ARRAY_T(prep.get_array('parts').to_clob);FOR pi IN 0..parts.get_size-1 LOOP part:=TREAT(parts.get(pi) AS JSON_OBJECT_T);part.put('quantity',part.get_number('quantity')/line.get_number('quantity'));parts.put(pi,part,TRUE);END LOOP;ELSE parts:=recipe.get_array('lines');END IF;line.put('recipeConsumption',parts);lines.put(i,line,TRUE);
       FOR j IN 0..parts.get_size-1 LOOP part:=TREAT(parts.get(j) AS JSON_OBJECT_T);ingredient:=alliance_operations.raw_item(b,l,part.get_string('ingredientId'));quantity_value:=alliance_operations.convert_quantity(part.get_number('quantity'),part.get_string('unit'),ingredient.get_string('unit'))*line.get_number('quantity');
-        IF (prep IS NULL OR prep.get_string('saleId')<>sale_id) AND recipe.get_boolean('managed') AND quantity_value>ingredient.get_number('quantity')+0.00000001 THEN alliance_security.fail(409,'MATERIALS_INSUFFICIENT','No alcanza '||ingredient.get_string('name')||'. Abastece la macro de insumos.');END IF;
+        IF (prep IS NULL OR prep.get_string('saleId')<>sale_id) AND recipe.get_boolean('managed') AND quantity_value>ingredient.get_number('quantity')+0.00000001 THEN alliance_security.fail(409,'MATERIALS_INSUFFICIENT','No alcanza '||ingredient.get_string('name')||'. Faltan insumos aliñados para preparación. Traslada existencias desde la macro.');END IF;
         IF prep IS NULL OR prep.get_string('saleId')<>sale_id THEN alliance_operations.raw_move(u,b,l,alliance_security.new_id,ingredient.get_string('id'),-quantity_value,'sale',sale_id);END IF;
       END LOOP;
     END IF;END LOOP;alliance_materials.guard_open(b,l,invoice.get_string('sessionId'));invoice.put('items',lines);

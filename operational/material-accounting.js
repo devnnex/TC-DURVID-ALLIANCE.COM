@@ -6,7 +6,7 @@ globalThis.AllianceMaterialAccounting=(()=>{
  function stockSummary(snapshot,products,stock){
   const materialState={operations:snapshot.model,docs:snapshot.docs,units:snapshot.units},capacities=AllianceMaterialsEngine.cartCapacities(materialState,[]);
   let units=0,potential=0,investment=0;
-  for(const product of products){const item=stock(product),capacity=capacities.get(product.id),available=Math.max(0,Number(capacity??item.stock)||0);units+=available;investment+=available*Math.max(0,Number(item.costPrice)||0);if(product.is_available!==false)potential+=available*Number(product.price||0);}
+  for(const product of products){const item=stock(product),capacity=capacities.get(product.id),available=Math.max(0,Number(capacity??item.stock)||0);units+=available;investment+=available*Math.max(0,Number(AllianceMaterialsEngine.productCost(materialState,product.id)??item.costPrice)||0);if(product.is_available!==false)potential+=available*Number(product.price||0);}
   return {units,costValue:investment,saleValue:potential};
  }
  function entries(model){
@@ -18,7 +18,7 @@ globalThis.AllianceMaterialAccounting=(()=>{
   const day=at=>{try{return colombiaDay.format(new Date(at));}catch{return '';}};
   const rows=entries(model).filter(r=>{const d=from||to?day(r.at):'';return (!from||d>=from)&&(!to||d<=to)&&(!ingredientId||r.ingredientId===ingredientId)&&(!actorId||r.actorId===actorId);}).sort((a,b)=>String(b.at).localeCompare(String(a.at))||String(b.id).localeCompare(String(a.id)));
   let registeredValue=0,estimatedValue=0,entryCount=0;const groups=new Map();
-  for(const row of rows){if(!(row.delta>0)||['opening','correction','return'].includes(row.source))continue;entryCount++;const amount=Number(row.totalCost)||0;if(row.estimated)estimatedValue+=amount;else registeredValue+=amount;let group=groups.get(row.ingredientId);if(!group){group={ingredientId:row.ingredientId,name:row.name,unit:row.unit,quantity:0,registeredValue:0,estimatedValue:0,entries:0};groups.set(row.ingredientId,group);}group.quantity+=row.delta;group.entries++;group[row.estimated?'estimatedValue':'registeredValue']+=amount;}
+  for(const row of rows){if(!(row.delta>0)||['opening','correction','return','transfer'].includes(row.source))continue;entryCount++;const amount=Number(row.totalCost)||0;if(row.estimated)estimatedValue+=amount;else registeredValue+=amount;let group=groups.get(row.ingredientId);if(!group){group={ingredientId:row.ingredientId,name:row.name,unit:row.unit,quantity:0,registeredValue:0,estimatedValue:0,entries:0};groups.set(row.ingredientId,group);}group.quantity+=row.delta;group.entries++;group[row.estimated?'estimatedValue':'registeredValue']+=amount;}
   return {registeredValue:money(registeredValue),estimatedValue:money(estimatedValue),entryCount,ingredients:[...groups.values()].sort((a,b)=>(b.registeredValue+b.estimatedValue)-(a.registeredValue+a.estimatedValue)),records:rows.slice(offset,offset+limit),total:rows.length,hasMore:offset+limit<rows.length,nextOffset:offset+limit,partial:!!model.materialLedgerPartial,local:true};
  }
  return {allowed,valuation,stockSummary,entries,report};

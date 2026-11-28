@@ -62,10 +62,16 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos_store AS
     a.append(o);
   END LOOP;RETURN a;
   END;
-  FUNCTION inventory(p_business VARCHAR2,p_location VARCHAR2) RETURN JSON_ARRAY_T IS a JSON_ARRAY_T:=JSON_ARRAY_T();o JSON_OBJECT_T;item JSON_OBJECT_T;
+  FUNCTION inventory(p_business VARCHAR2,p_location VARCHAR2) RETURN JSON_ARRAY_T IS a JSON_ARRAY_T:=JSON_ARRAY_T();o JSON_OBJECT_T;item JSON_OBJECT_T;prepared_cost NUMBER;
   BEGIN
   FOR r IN(SELECT s.*,p.name,p.price_minor,p.active,c.name category FROM alliance_pos_stock s JOIN products p ON p.id=s.product_id AND p.business_id=s.business_id JOIN product_categories c ON c.id=p.category_id AND c.business_id=p.business_id WHERE s.business_id=p_business AND s.location_id=p_location AND EXISTS(SELECT 1 FROM alliance_pos_documents d WHERE d.business_id=s.business_id AND d.location_id=s.location_id AND d.entity='menu_items' AND d.id=s.product_id) ORDER BY p.name) LOOP
-    o:=JSON_OBJECT_T();o.put('productId',r.product_id);o.put('version',r.version);o.put('code',r.code);o.put('name',r.name);o.put('category',r.category);o.put('unit',r.unit_name);o.put('costPrice',r.cost_minor/100);FOR batch_row IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='op_productions' AND JSON_VALUE(data_json,'$.productId')=r.product_id) LOOP item:=JSON_OBJECT_T(batch_row.data_json);IF item.has('finalUnitCost') THEN o.put('finalProductionCost',item.get_number('finalUnitCost'));END IF;END LOOP;o.put('stock',r.stock);o.put('minStock',r.min_stock);o.put('isAvailable',r.active=1);o.put('salePrice',r.price_minor/100);o.put('updatedAt',TO_CHAR(r.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'));a.append(o);
+    o:=JSON_OBJECT_T();o.put('productId',r.product_id);o.put('version',r.version);o.put('code',r.code);o.put('name',r.name);o.put('category',r.category);o.put('unit',r.unit_name);o.put('costPrice',r.cost_minor/100);
+    SELECT SUM(part.quantity*from_unit.factor/to_unit.factor*rs.unit_cost)+NVL(MAX(JSON_VALUE(doc.data_json,'$.overheadCost' RETURNING NUMBER)),0) INTO prepared_cost
+    FROM alliance_pos_documents doc CROSS APPLY JSON_TABLE(doc.data_json,'$.lines[*]' COLUMNS(ingredient_id VARCHAR2(80) PATH '$.ingredientId',quantity NUMBER PATH '$.quantity',unit_id VARCHAR2(12) PATH '$.unit')) part
+    JOIN alliance_raw_stock rs ON rs.business_id=doc.business_id AND rs.location_id=doc.location_id AND rs.id=part.ingredient_id AND rs.stock_stage='seasoned'
+    JOIN units_of_measure from_unit ON from_unit.id=CASE WHEN part.unit_id='unit' THEN 'u' ELSE part.unit_id END JOIN units_of_measure to_unit ON to_unit.id=rs.unit_id
+    WHERE doc.business_id=p_business AND doc.location_id=p_location AND doc.entity='op_recipes' AND doc.id=r.product_id;
+    IF prepared_cost IS NOT NULL THEN o.put('costPrice',prepared_cost);END IF;FOR batch_row IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='op_productions' AND JSON_VALUE(data_json,'$.productId')=r.product_id) LOOP item:=JSON_OBJECT_T(batch_row.data_json);IF item.has('finalUnitCost') THEN o.put('finalProductionCost',item.get_number('finalUnitCost'));END IF;END LOOP;o.put('stock',r.stock);o.put('minStock',r.min_stock);o.put('isAvailable',r.active=1);o.put('salePrice',r.price_minor/100);o.put('updatedAt',TO_CHAR(r.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'));a.append(o);
   END LOOP;RETURN a;
   END;
   PROCEDURE validate_filters(filters JSON_ARRAY_T) IS f JSON_OBJECT_T;field_value VARCHAR2(80);op_value VARCHAR2(12);value_json JSON_ELEMENT_T;values_json JSON_ARRAY_T;

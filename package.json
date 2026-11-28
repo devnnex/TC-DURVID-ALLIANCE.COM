@@ -38,7 +38,9 @@
     "notifications:worker": "tsx scripts/stock-notification-worker.ts",
     "notifications:once": "tsx scripts/stock-notification-worker.ts --once",
     "notifications:test:live": "tsx scripts/test-stock-notifications-live.ts",
-    "transfers:test:live": "tsx scripts/test-ingredient-transfers-live.ts"
+    "transfers:test:live": "tsx scripts/test-ingredient-transfers-live.ts",
+    "seasoned:deploy": "tsx scripts/deploy-seasoned-stock.ts --migrate",
+    "seasoned:test:live": "tsx scripts/test-seasoned-stock-live.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.0",

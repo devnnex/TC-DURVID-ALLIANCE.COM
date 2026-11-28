@@ -75,7 +75,7 @@ if (window.BRANCH_CONFIG?.slug && window.BRANCH_CONFIG.slug!=='gcobarf') window.
   }
   function stockIndicators(){
     if(!['cocteleria','cafeteria'].includes(window.BRANCH_CONFIG?.slug)||tab!=='recipe'||!current())return;
-    const shortages=window.MaterialsPanel?.recipeShortages(current(),model),initialSupply=window.MaterialsPanel?.hasRecipeSupply(current().id)===false,byLine=new Map();
+    const shortages=window.MaterialsPanel?.recipeShortages(current(),model),initialSupply=!window.MaterialsPanel?.usesSeasoned?.()&&window.MaterialsPanel?.hasRecipeSupply(current().id)===false,byLine=new Map();
     for(const shortage of shortages||[])for(const index of shortage.indexes)byLine.set(index,shortage);
     for(const warning of root()?.querySelectorAll('[data-j-stock-warning]')||[]){
       const shortage=byLine.get(Number(warning.dataset.jStockWarning)),row=warning.closest('tr'),cell=warning.closest('td');
@@ -85,12 +85,12 @@ if (window.BRANCH_CONFIG?.slug && window.BRANCH_CONFIG.slug!=='gcobarf') window.
       }
       if(shortage){
         const unit=shortage.unit==='u'||shortage.unit==='unit'?'unidades':shortage.unit;
-        const message=(initialSupply?'Abastecimiento inicial · ':'No alcanza ')+shortage.name+'. Disponible: '+decimal(shortage.available)+' '+unit+'. Necesitas: '+decimal(shortage.needed)+' '+unit+'. Faltan: '+decimal(shortage.missing)+' '+unit+'. '+(initialSupply?'Al agregar el producto al Menú Digital, completaremos los insumos de esta receta automáticamente.':'Debes abastecer este insumo para preparar más. Registra una entrada en Macro de Insumos o aumenta la capacidad del producto.');
+        const message=window.MaterialsPanel?.usesSeasoned?.()?'Faltan insumos aliñados para preparación: '+shortage.name+'. Disponible: '+decimal(shortage.available)+' '+unit+'. Necesitas: '+decimal(shortage.needed)+' '+unit+'. Trae el material preparado desde la macro a Insumos aliñados.':(initialSupply?'Abastecimiento inicial · ':'No alcanza ')+shortage.name+'. Disponible: '+decimal(shortage.available)+' '+unit+'. Necesitas: '+decimal(shortage.needed)+' '+unit+'. Faltan: '+decimal(shortage.missing)+' '+unit+'. '+(initialSupply?'Al agregar el producto al Menú Digital, completaremos los insumos de esta receta automáticamente.':'Debes abastecer este insumo para preparar más. Registra una entrada en Macro de Insumos o aumenta la capacidad del producto.');
         if(warning.textContent!==message)warning.textContent=message;
       }
     }
   }
-  document.addEventListener('alliance-materials-updated',stockIndicators);
+  document.addEventListener('alliance-materials-updated',()=>{stockIndicators();recalculate();});
   function finalWeight(line){try{return Number((line.quantity*E.processingFactor(line)).toPrecision(15));}catch{return '';}}
   function yieldIndicators(){const lossOnly=['cafeteria','cocteleria'].includes(BRANCH_CONFIG.slug);for(const [index,line] of current().lines.entries()){
     const field=root().querySelector('[data-j-final="'+index+'"]'),badge=root().querySelector('[data-j-yield-badge="'+index+'"]');
@@ -98,7 +98,7 @@ if (window.BRANCH_CONFIG?.slug && window.BRANCH_CONFIG.slug!=='gcobarf') window.
       if(field&&document.activeElement!==field&&field.getAttribute('aria-invalid')!=='true')field.value=finalWeight(line);
     }catch{badge.hidden=true;}
   }}
-  function recalculate(){const r=current();if(!r||tab!=='recipe')return;yieldIndicators();stockIndicators();let result;try{const invalid=root().querySelector('[data-j-final][aria-invalid=true]');if(invalid)throw Error(invalid.validationMessage);const active={...r,lines:r.lines.filter(l=>String(model.ingredients.find(i=>i.id===l.ingredientId)?.name||'').trim())};E.validate({...model,ingredients:model.ingredients.filter(i=>active.lines.some(l=>l.ingredientId===i.id)),recipes:[active],expenses:[]});result=E.calculate(model,active);if(!result.definitive)throw new Error(result.missing.join(' '));}catch(e){root().querySelectorAll('[data-j-result],[data-j-line-total],[data-j-manager],[data-j-percent]').forEach(el=>el.textContent='Pendiente');const p=root().querySelector('[data-j-calculation-status]');if(p){p.textContent=e.message;p.classList.add('cost-error');}return;}
+  function recalculate(){const r=current();if(!r||tab!=='recipe')return;if(window.MaterialsPanel?.usesSeasoned?.())for(const line of r.lines){const i=model.ingredients.find(i=>i.id===line.ingredientId);if(i?.name){const ref=MaterialsPanel.purchaseReference(r.id,i);if(ref.inventoryReference)Object.assign(i,{purchasePrice:ref.purchasePrice,stockId:ref.stockId});}}yieldIndicators();stockIndicators();let result;try{const invalid=root().querySelector('[data-j-final][aria-invalid=true]');if(invalid)throw Error(invalid.validationMessage);const active={...r,lines:r.lines.filter(l=>String(model.ingredients.find(i=>i.id===l.ingredientId)?.name||'').trim())};E.validate({...model,ingredients:model.ingredients.filter(i=>active.lines.some(l=>l.ingredientId===i.id)),recipes:[active],expenses:[]});result=E.calculate(model,active);if(!result.definitive)throw new Error(result.missing.join(' '));}catch(e){root().querySelectorAll('[data-j-result],[data-j-line-total],[data-j-manager],[data-j-percent]').forEach(el=>el.textContent='Pendiente');const p=root().querySelector('[data-j-calculation-status]');if(p){p.textContent=e.message;p.classList.add('cost-error');}return;}
     const c=result.worksheet;for(const el of root().querySelectorAll('[data-j-result]'))el.textContent=money(c[el.dataset.jResult]);for(const el of root().querySelectorAll('[data-j-percent]'))el.textContent=decimal(c[el.dataset.jPercent])+' %';
     for(const el of root().querySelectorAll('[data-j-line-total]'))el.textContent=money((()=>{const line=r.lines[Number(el.dataset.jLineTotal)],ingredient=model.ingredients.find(i=>i.id===line?.ingredientId);return ingredient?.name?E.lineCost(ingredient,line):null;})());for(const el of root().querySelectorAll('[data-j-manager]'))el.textContent=money(c.batchIngredients*r.sheet.management[Number(el.dataset.jManager)].percent/100);
     const p=root().querySelector('[data-j-calculation-status]');if(p){p.classList.remove('cost-error');p.textContent='Cálculo por '+decimal(r.output)+' '+(r.output===1?'porción':'porciones')+'. Los valores internos conservan todos sus decimales.';}

@@ -23,7 +23,7 @@ globalThis.AllianceSelectors=(()=>{
     const existing=[...document.querySelectorAll('.cost-stock-menu')].find(p=>p.allianceStockAnchor===anchor);
     if(existing){existing.allianceFloatingClose?.();existing.remove();return null;}
     document.querySelectorAll('.cost-stock-menu').forEach(p=>{p.allianceFloatingClose?.();p.remove();});
-    const panel=document.createElement('div');panel.className='cost-stock-menu';panel.innerHTML='<input type="search" placeholder="Buscar o seleccionar insumo…" aria-label="Buscar insumo de la macro"><div role="listbox" aria-label="Insumos de la macro"></div><p role="status"></p>';anchor.after(panel);
+    const panel=document.createElement('div');panel.className='cost-stock-menu';panel.innerHTML='<input type="search" placeholder="Buscar o seleccionar insumo…" aria-label="Buscar insumo de la macro"><div role="listbox" aria-label="Insumos de la macro"></div><p role="status"></p>';if(window.MaterialsPanel?.usesSeasoned?.()){panel.querySelector('input').setAttribute('aria-label','Buscar insumo aliñado');panel.querySelector('[role=listbox]').setAttribute('aria-label','Insumos aliñados');}anchor.after(panel);
     panel.allianceStockAnchor=anchor;
     const input=panel.querySelector('input'),list=panel.querySelector('[role=listbox]');anchor.setAttribute('aria-expanded','true');
     const close=floating(panel,anchor.closest('.cost-source-heading')||anchor,()=>{anchor.setAttribute('aria-expanded','false');panel.remove();},anchor);

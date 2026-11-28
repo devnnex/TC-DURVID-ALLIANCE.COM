@@ -50,9 +50,9 @@ CREATE OR REPLACE PACKAGE BODY alliance_transfers AS
    IF a='ingredient_transfer_accept' THEN
     -- Match an active ingredient by name and exact base unit; never overwrite its cost.
     raw_id:=NULL;name_value:=o.get_string('name');unit_value:=o.get_string('unit');quantity_value:=o.get_number('quantity');cost_value:=NVL(o.get_number('totalCost'),0);
-    FOR item IN(SELECT id FROM alliance_raw_stock s WHERE business_id=b AND location_id=l AND LOWER(TRIM(name))=LOWER(TRIM(name_value)) AND unit_id=unit_value AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='op_archivedingredients' AND d.id=s.id) ORDER BY id FETCH FIRST 1 ROW ONLY) LOOP raw_id:=item.id;END LOOP;
+    FOR item IN(SELECT id FROM alliance_raw_stock s WHERE business_id=b AND location_id=l AND stock_stage='raw' AND LOWER(TRIM(name))=LOWER(TRIM(name_value)) AND unit_id=unit_value AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='op_archivedingredients' AND d.id=s.id) ORDER BY id FETCH FIRST 1 ROW ONLY) LOOP raw_id:=item.id;END LOOP;
     IF raw_id IS NULL THEN raw_id:='TRANSFER-'||identifier;INSERT INTO alliance_raw_stock(business_id,location_id,id,name,unit_id)VALUES(b,l,raw_id,name_value,unit_value);END IF;
-    before_value:=alliance_operations.raw_item(b,l,raw_id);
+    IF alliance_seasoned.enabled(b,l) THEN name_value:=alliance_seasoned.ensure_pair(b,l,raw_id);END IF;before_value:=alliance_operations.raw_item(b,l,raw_id);
     UPDATE alliance_raw_stock SET unit_cost=(GREATEST(quantity,0)*unit_cost+cost_value)/(GREATEST(quantity,0)+quantity_value) WHERE business_id=b AND location_id=l AND id=raw_id;
     movement_id:='TRANSFER-'||identifier;alliance_operations.raw_move(u,b,l,movement_id,raw_id,quantity_value,'in','Envío de '||o.get_string('sourceName'));o.put('ingredientId',raw_id);o.put('status','accepted');
     entry:=JSON_OBJECT_T();entry.put('ingredientId',raw_id);entry.put('quantity',quantity_value);entry.put('unit',unit_value);entry.put('totalCost',cost_value);entry.put('reason','Sobrante recibido de '||o.get_string('sourceName'));entry.put('kind','in');alliance_material_ledger.annotate(u,b,l,movement_id,'materials_adjust',entry,before_value);
