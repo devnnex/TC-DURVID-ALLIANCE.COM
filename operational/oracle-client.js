@@ -27,7 +27,7 @@ window.OracleDb = (() => {
       method: 'POST', credentials: 'omit', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({method, path, body, access_token: access,
         refresh_token: ['/auth/refresh','/auth/logout'].includes(path)?refreshAtStart:undefined, location_id: selectedLocation || (path.startsWith('/auth/login')?branch:locationId() || '')}),
-      keepalive: path === '/auth/logout', signal: AbortSignal.timeout(path==='/auth/refresh'?5000:45000)
+      keepalive: path === '/auth/logout', signal: AbortSignal.timeout(path==='/auth/refresh'?5000:path==='/assistant/chat'?90000:45000)
     });}catch(error){window.AllianceOffline?.connection(false);throw error;}window.AllianceOffline?.connection(response.ok);
     if (!response.ok) throw new Error('servicio seguro no está disponible. Intenta nuevamente.');
     const result = await response.json();
@@ -161,7 +161,13 @@ window.OracleDb = (() => {
     if(path==='/context'){if(result.user?.id===context?.user?.id&&!result.user.last_login_at)result.user.last_login_at=context.user.last_login_at;context=result;browserStorage.setItem('tc-alliance-session-view-v1',JSON.stringify({context,provider:'oracle-ords',validated_at:Date.now()}));window.dispatchEvent(new CustomEvent('alliance-session-verified'));}
     return result;
   }
-  return {adminRequest,networkBatch,identity:()=>({context,user:user(),location:locationId(),endpoint:base}),networkPos:(a,p={},id,metadata={})=>pos(a,p,id,true,metadata),networkVisit:(section,metadata={})=>request('/activity/visit',{section,...metadata}),isPrepared:id=>preparedProducts.has(id),setPreparedProducts:ids=>{preparedProducts=new Set(ids);},offlineStatus:()=>window.AllianceOffline?.status(),takeInitialBootstrap:()=>{const data=initialBootstrap;initialBootstrap=undefined;return data;},init:()=>true,from:table=>new Query(table),storage:{from:()=>imageStore},
+  async function assistantChat(payload){
+    if(document.body.dataset.page!=='admin')throw new Error('El asistente está disponible en el panel administrativo.');
+    if(!navigator.onLine)throw new Error('Conéctate a internet para hablar con Olivia. Puedes seguir trabajando en las secciones disponibles sin conexión.');
+    if(!access)await renew(false);
+    return request('/assistant/chat',payload);
+  }
+  return {assistantChat,adminRequest,networkBatch,identity:()=>({context,user:user(),location:locationId(),endpoint:base}),networkPos:(a,p={},id,metadata={})=>pos(a,p,id,true,metadata),networkVisit:(section,metadata={})=>request('/activity/visit',{section,...metadata}),isPrepared:id=>preparedProducts.has(id),setPreparedProducts:ids=>{preparedProducts=new Set(ids);},offlineStatus:()=>window.AllianceOffline?.status(),takeInitialBootstrap:()=>{const data=initialBootstrap;initialBootstrap=undefined;return data;},init:()=>true,from:table=>new Query(table),storage:{from:()=>imageStore},
     channel,removeChannel:c=>c?.unsubscribe(),setAuthToken:()=>{},setTableAccess:(_id,code)=>{tableCode=code;},local,
     remote:(action,payload={},operationId,metadata={})=>pos(action==='bootstrap'?'remote_bootstrap':action,payload,operationId || (['customer_history','get_inventory','get_inventory_movements','get_income_report','status','bootstrap','costing_load','costing_product_load','operations_snapshot'].includes(action)?undefined:uuid()),false,metadata),
     rpc:(name,payload={})=>result(async()=>{

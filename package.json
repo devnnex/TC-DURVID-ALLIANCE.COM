@@ -40,7 +40,9 @@
     "notifications:test:live": "tsx scripts/test-stock-notifications-live.ts",
     "transfers:test:live": "tsx scripts/test-ingredient-transfers-live.ts",
     "seasoned:deploy": "tsx scripts/deploy-seasoned-stock.ts --migrate",
-    "seasoned:test:live": "tsx scripts/test-seasoned-stock-live.ts"
+    "seasoned:test:live": "tsx scripts/test-seasoned-stock-live.ts",
+    "assistant:configure": "tsx scripts/configure-assistant.ts",
+    "assistant:test:live": "tsx scripts/test-assistant-live.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.0",

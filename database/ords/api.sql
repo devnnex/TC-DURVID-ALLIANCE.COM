@@ -70,6 +70,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_api AS
         location_value:=req.get_string('location_id');
         IF method_value='POST' AND path_value='/activity/visit' THEN data:=alliance_activity.visit(s.user_id,s.business_id,location_value,body);
         ELSIF method_value='POST' AND path_value='/admin/activity' THEN data:=alliance_activity.feed(s.user_id,s.business_id,body);
+        ELSIF method_value='POST' AND path_value='/assistant/chat' THEN data:=alliance_assistant.chat(body,access_value,location_value);
         ELSIF method_value='POST' AND path_value='/pos/batch' THEN data:=alliance_pos_batch.dispatch(s.user_id,s.business_id,location_value,body);
         ELSIF method_value='POST' AND path_value='/pos' THEN data:=alliance_pos.dispatch(s.user_id,s.business_id,location_value,body);
         ELSIF method_value='POST' AND path_value='/devices/register' THEN alliance_catalog.register_device(s.user_id,s.business_id,location_value,body);data.put('ok',TRUE);
