@@ -3323,7 +3323,7 @@ END;!';
 END;!';
   EXECUTE IMMEDIATE q'!-- Private settings: never publish with ORDS auto-REST or include in catalog responses.
 BEGIN
- EXECUTE IMMEDIATE 'CREATE TABLE alliance_ai_settings (id NUMBER PRIMARY KEY CHECK(id=1),api_key VARCHAR2(256),model VARCHAR2(120) DEFAULT ''openai/gpt-4.1'' NOT NULL,knowledge CLOB CHECK(knowledge IS JSON),enabled NUMBER DEFAULT 0 CHECK(enabled IN(0,1)))';
+ EXECUTE IMMEDIATE 'CREATE TABLE alliance_ai_settings (id NUMBER PRIMARY KEY CHECK(id=1),api_key VARCHAR2(256),model VARCHAR2(120) DEFAULT ''nvidia/nemotron-3.5-super-vl:free'' NOT NULL,knowledge CLOB CHECK(knowledge IS JSON),enabled NUMBER DEFAULT 0 CHECK(enabled IN(0,1)))';
 EXCEPTION WHEN OTHERS THEN IF SQLCODE<>-955 THEN RAISE;END IF;END;!';
   EXECUTE IMMEDIATE q'!BEGIN
  MERGE INTO alliance_ai_settings t USING(SELECT 1 id FROM dual)s ON(t.id=s.id) WHEN NOT MATCHED THEN INSERT(id,enabled)VALUES(1,0);
@@ -3351,11 +3351,11 @@ END;!';
   RETURN FALSE;
  END;
  PROCEDURE reserve_daily IS
-  PRAGMA AUTONOMOUS_TRANSACTION;v NUMBER;today_value DATE:=TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/Bogota' AS DATE));
+  PRAGMA AUTONOMOUS_TRANSACTION;v NUMBER;today_value DATE:=TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'UTC' AS DATE));
  BEGIN
   BEGIN INSERT INTO alliance_ai_usage(day_value,requests)VALUES(today_value,0);EXCEPTION WHEN DUP_VAL_ON_INDEX THEN NULL;END;
   SELECT requests INTO v FROM alliance_ai_usage WHERE day_value=today_value FOR UPDATE;
-  IF v>=400 THEN ROLLBACK;alliance_security.fail(429,'AI_DAILY_LIMIT','El asistente alcanzó su límite diario. Puedes continuar usando todas las secciones del sistema.');END IF;
+  IF v>=50 THEN ROLLBACK;alliance_security.fail(429,'AI_DAILY_LIMIT','Se alcanzó el límite gratuito diario compartido entre los negocios. Se renueva a las 7:00 p. m. de Colombia. No se usará un modelo de pago.');END IF;
   UPDATE alliance_ai_usage SET requests=requests+1 WHERE day_value=today_value;
   DELETE FROM alliance_ai_usage WHERE day_value<today_value-7;COMMIT;
  EXCEPTION WHEN OTHERS THEN ROLLBACK;RAISE;
@@ -3385,6 +3385,8 @@ END;!';
    END LOOP;END IF;
   SELECT api_key,model,knowledge,enabled INTO key_value,model_value,knowledge_value,enabled_value FROM alliance_ai_settings WHERE id=1;
   IF enabled_value<>1 OR key_value IS NULL OR knowledge_value IS NULL THEN alliance_security.fail(503,'ASSISTANT_UNAVAILABLE','El asistente se está preparando. Intenta de nuevo en un momento.');END IF;
+  -- Fail closed even if a future configuration tries to install a paid model.
+  IF NOT REGEXP_LIKE(model_value,'^[a-z0-9._/-]+:free$','i') THEN alliance_security.fail(503,'ASSISTANT_UNAVAILABLE','El modelo configurado no es gratuito. El asistente se detuvo para evitar cargos.');END IF;
   history:=p.get_array('messages');
   IF history IS NULL OR history.get_size<1 OR history.get_size>11 OR MOD(history.get_size,2)=0 THEN alliance_security.fail(400,'INVALID_INPUT','Envía hasta 11 mensajes alternos, empezando y terminando con tu pregunta.');END IF;
   FOR i IN 0..history.get_size-1 LOOP
@@ -3398,7 +3400,6 @@ END;!';
   -- Fixed size buckets, no conversation or personal data persisted. Throttle commits independently.
   alliance_security.throttle('ai:user:'||s.user_id||':'||l,35);
   alliance_security.throttle('ai:global',120);
-  reserve_daily;
   k:=JSON_OBJECT_T(knowledge_value);profile:=k.get_object('businesses').get_object(branch);
   IF profile.has('sections') THEN guide:=profile.get_object('sections');ELSE guide:=k.get_object('staff');END IF;
   ctx:=JSON_OBJECT_T();doc:=alliance_pos_store.document(b,l,'business_settings','primary');
@@ -3450,7 +3451,10 @@ END;!';
   prompt:=k.get_string('identity')||CHR(10)||k.get_string('rules')||CHR(10)||k.get_string('offline')||CHR(10)||'GUÍA DEL NEGOCIO ACTIVO: '||guide.to_clob||CHR(10)||'CONTEXTO VERIFICADO: '||ctx.to_clob||CHR(10)||'SECCIONES PERMITIDAS PARA NAVEGAR: '||allowed.to_clob;
   clean:=JSON_OBJECT_T();clean.put('role','system');clean.put('content',prompt);messages.append(clean);
   FOR i IN 0..history.get_size-1 LOOP messages.append(history.get(i));END LOOP;
-  payload.put('model',model_value);payload.put('messages',messages);payload.put('temperature',0.35);payload.put('max_tokens',1100);
+  payload.put('model',model_value);payload.put('messages',messages);payload.put('temperature',0.35);payload.put('max_tokens',1800);
+  -- No model fallback array, paid tools, plugins, or automatic retries. Cap every supported price at zero.
+  payload.put('provider',JSON_OBJECT_T('{"require_parameters":true,"max_price":{"prompt":0,"completion":0,"request":0,"image":0}}'));
+  payload.put('reasoning',JSON_OBJECT_T('{"enabled":false,"exclude":true}'));
   schema_value:=JSON_OBJECT_T('{"type":"json_schema","json_schema":{"name":"olivia_reply","strict":true,"schema":{"type":"object","properties":{"answer":{"type":"string"},"sections":{"type":"array","items":{"type":"string"},"maxItems":3}},"required":["answer","sections"],"additionalProperties":false}}}');
   section_names:=allowed.get_keys;FOR i IN 1..section_names.COUNT LOOP section_enum.append(section_names(i));END LOOP;IF section_enum.get_size=0 THEN section_enum.append('');END IF;
   doc:=schema_value.get_object('json_schema').get_object('schema').get_object('properties').get_object('sections').get_object('items');doc.put('enum',section_enum);
@@ -3459,27 +3463,14 @@ END;!';
   clean:=schema_value.get_object('json_schema').get_object('schema');clean.put('properties',item);item:=schema_value.get_object('json_schema');item.put('schema',clean);schema_value.put('json_schema',item);payload.put('response_format',schema_value);
   headers_value.put('Content-Type','application/json');headers_value.put('Authorization','Bearer '||key_value);headers_value.put('X-Title','TC-DURVID Alliance Olivia');
   BEGIN
-   BEGIN
-    http_response:=DBMS_CLOUD.SEND_REQUEST(credential_name=>NULL,uri=>'https://openrouter.ai/api/v1/chat/completions',method=>'POST',headers=>headers_value.to_clob,body=>payload.to_blob,cache=>FALSE);
-    answer:=decode_response(http_response);
-   EXCEPTION WHEN OTHERS THEN
-    IF SQLCODE<>-20402 THEN RAISE;END IF;
-    -- Use a known capable free model rather than randomly mixing models of different sizes.
-    payload.put('model',NVL(k.get_string('fallbackModel'),'nvidia/nemotron-3.5-super-vl:free'));payload.put('max_tokens',1800);payload.put('provider',JSON_OBJECT_T('{"require_parameters":true}'));payload.put('reasoning',JSON_OBJECT_T('{"enabled":false,"exclude":true}'));
-    FOR attempt_value IN 1..2 LOOP
-     BEGIN
-      http_response:=DBMS_CLOUD.SEND_REQUEST(credential_name=>NULL,uri=>'https://openrouter.ai/api/v1/chat/completions',method=>'POST',headers=>headers_value.to_clob,body=>payload.to_blob,cache=>FALSE);
-      answer:=decode_response(http_response);EXIT;
-     EXCEPTION WHEN OTHERS THEN
-      IF attempt_value=2 OR (SQLCODE NOT IN(-20500,-20502,-20503,-20504,-20408,-40441,-40566,-40834,-30625,-6502) AND NOT(SQLCODE=-20001 AND alliance_security.error_code IN('INVALID_INPUT','ASSISTANT_UNAVAILABLE'))) THEN RAISE;END IF;
-     END;
-    END LOOP;
-   END;
+   reserve_daily;
+   http_response:=DBMS_CLOUD.SEND_REQUEST(credential_name=>NULL,uri=>'https://openrouter.ai/api/v1/chat/completions',method=>'POST',headers=>headers_value.to_clob,body=>payload.to_blob,cache=>FALSE);
+   answer:=decode_response(http_response);
    text_value:=alliance_security.text_value(answer,'answer',6000);chosen:=answer.get_array('sections');
    IF chosen IS NOT NULL AND chosen.get_size>0 THEN FOR i IN 0..LEAST(chosen.get_size,3)-1 LOOP section_value:=chosen.get_string(i);IF allowed.has(section_value) THEN links.append(section_value);END IF;END LOOP;END IF;
   EXCEPTION WHEN OTHERS THEN
-   IF SQLCODE=-20001 AND alliance_security.error_code='ASSISTANT_UNAVAILABLE' THEN RAISE;END IF;
-   IF SQLCODE IN(-20402,-20429) THEN alliance_security.fail(429,'AI_QUOTA','El servicio de IA alcanzó su cuota disponible. Intenta más tarde o pide al administrador revisar el saldo de OpenRouter.');END IF;
+   IF SQLCODE=-20001 AND alliance_security.error_code IN('ASSISTANT_UNAVAILABLE','AI_DAILY_LIMIT') THEN RAISE;END IF;
+   IF SQLCODE IN(-20402,-20429) THEN alliance_security.fail(429,'AI_QUOTA','El modelo gratuito alcanzó su cuota o no está disponible para esta cuenta. Intenta más tarde. No se usará un modelo de pago.');END IF;
    alliance_security.fail(503,'ASSISTANT_UNAVAILABLE','La respuesta está tardando más de lo esperado. Inténtalo otra vez en un momento.');
   END;
   result_value.put('answer',text_value);result_value.put('sections',links);result_value.put('scope',scope_value);RETURN result_value;

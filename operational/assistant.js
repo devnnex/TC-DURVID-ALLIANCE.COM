@@ -159,6 +159,7 @@
   $('.close').onclick = () => panel.close();
   panel.addEventListener('close', () => { launcher.setAttribute('aria-expanded', 'false'); if (!launcher.hidden) launcher.focus({preventScroll: true}); });
   panel.addEventListener('click', event => { if (event.target === panel) { const r = panel.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) panel.close(); } });
+  $('.new-chat').title = 'Borrar conversación y empezar de nuevo';
   $('.new-chat').onclick = () => { reset(); input.focus(); };
   $('.retry').onclick = () => { if (lastFailed) void send(true); };
   $('.composer').onsubmit = event => { event.preventDefault(); void send(); };

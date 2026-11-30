@@ -50,6 +50,21 @@ test('muestra errores, permite reintentar y presenta la respuesta como texto seg
  await expect(dialog.locator('.message.user')).toHaveCount(1);await expect(dialog.locator('.section-link')).toHaveCount(1);
  await page.context().setOffline(true);await dialog.getByRole('textbox').fill('Otra pregunta');await dialog.getByRole('button',{name:'Enviar pregunta'}).click();await expect(dialog.locator('.feedback')).toContainText('Necesito internet');expect(count).toBe(2);
 });
+test('Nueva conversación borra los mensajes y excluye el historial anterior de la siguiente consulta',async({page})=>{
+ await login(page);const requests:any[]=[];
+ await page.route('**/rpc',async route=>{
+  const req=route.request().postDataJSON();if(req.path!=='/assistant/chat')return route.fallback();requests.push(req);
+  await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{scope:{branch:'cocteleria'},answer:'Respuesta de esta conversación.',sections:[]}})});
+ });
+ await page.getByRole('button',{name:'Abrir asistente IA Olivia'}).click();const dialog=page.getByRole('dialog',{name:'Olivia IA'});
+ await dialog.getByRole('textbox').fill('Consulta anterior que quiero borrar');await dialog.getByRole('button',{name:'Enviar pregunta'}).click();await expect(dialog.locator('.message.assistant')).toHaveCount(1);
+ await dialog.getByRole('textbox').fill('Seguimiento anterior');await dialog.getByRole('button',{name:'Enviar pregunta'}).click();await expect(dialog.locator('.message.assistant')).toHaveCount(2);expect(requests[1].body.messages).toHaveLength(3);
+ await dialog.getByRole('button',{name:'Nueva conversación'}).click();await expect(dialog.locator('.message')).toHaveCount(0);await expect(dialog.locator('.welcome')).toBeVisible();await expect(dialog.getByRole('textbox')).toHaveValue('');
+ await dialog.getByRole('textbox').fill('Empezamos desde cero');await dialog.getByRole('button',{name:'Enviar pregunta'}).click();await expect(dialog.locator('.message.assistant')).toHaveCount(1);
+ expect(requests[2].body.messages).toEqual([{role:'user',content:'Empezamos desde cero'}]);
+ const persisted=await page.evaluate(()=>JSON.stringify({local:{...localStorage},session:{...sessionStorage}}));expect(persisted).not.toContain('Consulta anterior que quiero borrar');expect(persisted).not.toContain('Respuesta de esta conversación');
+});
+
 test('una respuesta tardía no reaparece después de limpiar la conversación',async({page})=>{
  await login(page);let release:()=>void=()=>{};const pending=new Promise<void>(resolve=>release=resolve);
  await page.route('**/rpc',async route=>{if(route.request().postDataJSON().path!=='/assistant/chat')return route.fallback();await pending;await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{scope:{branch:'cocteleria'},answer:'Respuesta anterior',sections:[]}})});});
