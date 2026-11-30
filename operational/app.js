@@ -7280,10 +7280,11 @@ const App = (() => {
 
   const pulseConsumptionSelection = (row) => {
     if(!compactConsumption()||!row)return;
+    const theme=getComputedStyle(document.documentElement),backgroundColor=theme.getPropertyValue('--waiter-value-flash-bg').trim()||'#d5f3df',color=theme.getPropertyValue('--waiter-value-flash-ink').trim()||'#116634';
     const targets=[row.querySelector('small'),row.querySelector(':scope > strong'),$('#consumptionSelectionTotal')];
     for(const target of targets.filter(Boolean)){
       target.getAnimations().forEach(animation=>animation.cancel());
-      target.animate([{backgroundColor:'#d5f3df',color:'#116634'},{backgroundColor:'transparent'}],{duration:window.matchMedia('(prefers-reduced-motion:reduce)').matches?120:460,easing:'ease-out'});
+      target.animate([{backgroundColor,color},{backgroundColor:'transparent'}],{duration:window.matchMedia('(prefers-reduced-motion:reduce)').matches?0:460,easing:'ease-out'});
     }
   };
   const renderConsumptionSelection = ({highlightIndex=-1}={}) => {

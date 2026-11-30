@@ -3,6 +3,7 @@ const root = new URL('../', import.meta.url);
 const all = 'cafeteria,cocteleria,gcobarf', jespresso = 'cafeteria,cocteleria';
 // Curated operational manuals, rather than implementation files or private business records.
 export const assistantManuals: Array<[string,string,string[]]> = [
+ ['appearance.md',all,['modo noche','modo dia','modo oscuro','apariencia','glass','cristal','contraste','tema nocturno','color del negocio']],
  ['materials-macro.md',all,['insumo','inventario','capacidad','existencia','receta','preparar','vincular','devolucion']],
  ['material-accounting.md',all,['costo promedio','valor de insumos','compra','entrada','cantidad','valoracion','estadistica de insumos']],
  ['jespresso-costing.md',jespresso,['receta','porcion','factor de venta','recuperacion','gerencial','iva','imprevisto','plantilla','biblioteca','costo']],
@@ -29,7 +30,7 @@ export async function buildAssistantKnowledge() {
  knowledge.documents = await Promise.all(assistantManuals.map(async ([file,branches,keywords])=>{
   let content = await readFile(new URL('docs/'+file,root),'utf8');
   // Keep user-facing behavior; stop before deployment or verification instructions.
-  content = content.split(/^## (?:Verificaci[oó]n|Validaci[oó]n|Instalaci[oó]n|Actualizar instalaciones|Servidor|C[oó]digo|Archivos|Comprobaciones|Pruebas|Seguridad y API|API y|Actualizar el backend|Estado de)/mi)[0];
+  content = content.split(/^## (?:Verificaci[oó]n|Validaci[oó]n|Instalaci[oó]n|Mantenimiento|Actualizar instalaciones|Servidor|C[oó]digo|Archivos|Comprobaciones|Pruebas|Seguridad y API|API y|Actualizar el backend|Estado de)/mi)[0];
   content = content.replace(/```[\s\S]*?```/g,'').replace(/`([^`]+)`/g,'$1');
   return {title:content.split('\n')[0].replace(/^#+\s*/,''),branches,keywords,content:content.slice(0,10000)};
  }));

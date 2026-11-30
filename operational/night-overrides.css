@@ -1,0 +1,42 @@
+/* Semantic finishes after the component palette: input edges, action contrast, charts and print. */
+html[data-appearance="dark"] body {
+  background: radial-gradient(ellipse at 95% 0%, color-mix(in srgb, var(--night-accent) 6%, transparent), transparent 48%), var(--night-bg) !important;
+  color: var(--night-text);
+}
+html[data-appearance="dark"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
+  background: var(--night-input) !important;
+  color: var(--night-text) !important;
+  border-color: var(--night-control) !important;
+  caret-color: var(--night-accent);
+}
+html[data-appearance="dark"] :is(input, textarea)::placeholder { color: #a6b0be !important; opacity: 1; }
+html[data-appearance="dark"] input:-webkit-autofill { -webkit-text-fill-color: var(--night-text); caret-color: var(--night-accent); box-shadow: 0 0 0 1000px var(--night-input) inset !important; }
+html[data-appearance="dark"] :is(input, select, textarea):focus { outline-color: var(--night-accent); border-color: var(--night-accent) !important; }
+html[data-appearance="dark"] :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--night-danger) !important; background: var(--night-danger-bg) !important; }
+html[data-appearance="dark"] :is(input[type="checkbox"],input[type="radio"],input[type="range"]) { accent-color: var(--night-accent); }
+html[data-appearance="dark"] :is(.primary,.waiter-mobile-summary,.materials-green,.consumption-primary-action) {
+  color: #111820 !important; background: var(--night-accent) !important; border-color: var(--night-accent) !important; text-shadow: none;
+}
+html[data-appearance="dark"] :is(.primary,.materials-green) :is(small,strong,span,svg) { color: inherit; }
+html[data-appearance="dark"] :is(.eyebrow,.cost-link,.materials-back) { color: var(--night-accent) !important; }
+html[data-appearance="dark"] :is(dialog,[popover]) { color: var(--night-text); color-scheme: dark; }
+html[data-appearance="dark"] dialog::backdrop { background: #05080db3; }
+html[data-appearance="dark"] :is(.admin-sidebar,.operator-box) { border-color: var(--night-line); }
+html[data-appearance="dark"] .admin-sidebar nav a { border-left-color: var(--night-accent) !important; }
+html[data-appearance="dark"] .admin-sidebar nav a.active { background: var(--night-tint); color: var(--night-text); }
+html[data-appearance="dark"] .appearance-toggle { color: var(--night-text); border-color: #7e8b9b; }
+html[data-appearance="dark"] .waiter-product-card.is-exhausted { background: var(--night-raised); border-color: var(--night-line); }
+html[data-appearance="dark"] .waiter-product-card.is-exhausted :is(strong,small,.waiter-stock-reason) { color: var(--night-muted); }
+html[data-appearance="dark"] .waiter-product-control button:disabled { background: var(--night-raised); color: var(--night-soft); }
+html[data-appearance="dark"] .waiter-product-control output { color: var(--night-text); }
+html[data-appearance="dark"] svg text { fill: var(--night-muted); }
+html[data-appearance="dark"] :is(.j-sheet,.cost-excel-table,.materials-table,.inventory-table) { color: var(--night-text); }
+html[data-appearance="dark"] :is(.danger,.is-error,.cost-error,.op-status.is-error) { color: var(--night-danger); }
+html[data-appearance="dark"] :is(.success,.is-success) { color: var(--night-success); }
+html[data-appearance="dark"] :is(.search-highlight,mark) { color: #111820; background: var(--night-warning); }
+html[data-appearance="dark"] ::selection { background: var(--night-accent); color: #111820; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-appearance="dark"] *,html[data-appearance="dark"] *::before,html[data-appearance="dark"] *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+}

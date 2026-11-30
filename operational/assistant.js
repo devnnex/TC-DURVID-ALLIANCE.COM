@@ -46,7 +46,7 @@
   function feedback(text = '', retry = false) {
     $('.feedback span').textContent = text; $('.feedback').hidden = !text; $('.retry').hidden = !retry;
   }
-  function scroll() { log.scrollTo({top: log.scrollHeight, behavior: 'auto'}); }
+  function scroll() { log.scrollTo({top: messages.length ? log.scrollHeight : 0, behavior: 'auto'}); }
   function addMessage(role, text, sections = []) {
     const row = document.createElement('article'); row.className = 'message ' + role;
     const name = document.createElement('span'); name.className = 'message-name'; name.textContent = role === 'assistant' ? 'OLIVIA' : 'TÚ';

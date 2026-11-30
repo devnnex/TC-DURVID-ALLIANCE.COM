@@ -1,0 +1,66 @@
+/* Shared visual tokens. Accent and hue come from the business's current brand, never a saved replacement. */
+:root {
+  --appearance-hue: 36;
+  --night-accent: #d9bb91;
+  --night-bg: hsl(var(--appearance-hue) 13% 7%);
+  --night-surface: hsl(var(--appearance-hue) 10% 11%);
+  --night-raised: hsl(var(--appearance-hue) 9% 15%);
+  --night-input: hsl(var(--appearance-hue) 10% 9%);
+  --night-text: #f3f2ef;
+  --night-muted: #b9c0c9;
+  --night-soft: #a6b0be;
+  --night-line: #414851;
+  --night-control: #697582;
+  --night-success: #a1e8c4;
+  --night-success-bg: #17332a;
+  --night-danger: #ffb9bd;
+  --night-danger-bg: #3c242b;
+  --night-warning: #f4d5a1;
+  --night-warning-bg: #362e1e;
+  --night-info: #b5d8ff;
+  --night-info-bg: #1b3047;
+  --night-purple: #d6c4ff;
+  --night-purple-bg: #302942;
+  --night-tint: var(--night-raised);
+}
+@supports (color: color-mix(in srgb, black, white)) {
+  :root { --night-tint: color-mix(in srgb, var(--night-accent) 12%, var(--night-surface)); }
+}
+html[data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: var(--night-bg) !important;
+  --surface: var(--night-surface) !important;
+  --surface-2: var(--night-raised) !important;
+  --text: var(--night-text) !important;
+  --muted: var(--night-muted) !important;
+  --line: var(--night-line) !important;
+  --accent: var(--night-accent) !important;
+  --green: var(--night-success);
+  --red: var(--night-danger);
+  --yellow: var(--night-warning);
+  --shadow: 0 18px 46px #0005;
+  --scrollbar-thumb: #717b84;
+  --scrollbar-thumb-hover: #a3adb8;
+  --scrollbar-track: #ffffff0b;
+  --waiter-value-flash-bg: #17332a;
+  --waiter-value-flash-ink: #a1e8c4;
+  background: var(--night-bg);
+  color: var(--night-text);
+}
+/* A quiet, reachable control in the sidebar and the waiter's existing toolbar. */
+body .appearance-toggle {
+  display: inline-flex; align-items: center; justify-content: flex-start; gap: 10px;
+  min-height: 44px; max-width: 100%; padding: 10px 12px; border: 1px solid #6f788b55;
+  border-radius: 12px; background: #ffffff0b; color: inherit;
+  font: 550 12px/1.5 system-ui, sans-serif; cursor: pointer; touch-action: manipulation;
+}
+body .appearance-toggle svg { width: 18px; height: 18px; flex: none; }
+body .appearance-toggle span { white-space: nowrap; }
+body .appearance-toggle:hover { background: #8793a01a; }
+body .appearance-toggle:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.operator-box .appearance-toggle { width: 100%; margin-bottom: 12px; color: #e6e9ef; }
+.appearance-switch { display: block; position: relative; flex: none; width: 30px; height: 18px; margin-left: auto; border: 1px solid #8d98a6; border-radius: 20px; background: #8793a024; }
+.appearance-switch::after { content: ''; position: absolute; width: 10px; height: 10px; top: 3px; left: 3px; background: currentColor; border-radius: 50%; transition: transform .18s; }
+[aria-pressed="true"] .appearance-switch { border-color: var(--night-accent); color: #111820; background: var(--night-accent); }
+[aria-pressed="true"] .appearance-switch::after { transform: translateX(12px); }
+@media (prefers-reduced-motion: reduce) { .appearance-switch::after { transition: none; } }

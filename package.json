@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "concurrently -k -n api,web \"npm run dev -w apps/api\" \"npm run dev -w apps/web\"",
-    "build": "npm run typecheck && npm run build -w apps/web && npm run build -w apps/api && tsx scripts/build-team-panel.ts && tsx scripts/package-site.ts && tsx scripts/prepare-live-server.ts",
+    "build": "npm run typecheck && tsx scripts/build-night-theme.ts && npm run build -w apps/web && npm run build -w apps/api && tsx scripts/build-team-panel.ts && tsx scripts/package-site.ts && tsx scripts/prepare-live-server.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:browser": "playwright test",
@@ -42,7 +42,8 @@
     "seasoned:deploy": "tsx scripts/deploy-seasoned-stock.ts --migrate",
     "seasoned:test:live": "tsx scripts/test-seasoned-stock-live.ts",
     "assistant:configure": "tsx scripts/configure-assistant.ts",
-    "assistant:test:live": "tsx scripts/test-assistant-live.ts"
+    "assistant:test:live": "tsx scripts/test-assistant-live.ts",
+    "theme:build": "tsx scripts/build-night-theme.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.0",
@@ -73,6 +74,7 @@
     "@vitejs/plugin-react": "^4.3.0",
     "concurrently": "^9.1.0",
     "fake-indexeddb": "^6.0.0",
+    "postcss": "^8.5.29",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
     "vite": "^6.4.6",

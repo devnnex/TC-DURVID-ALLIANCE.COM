@@ -62,13 +62,15 @@ export async function mount(host: HTMLElement, { personal=false,performance=fals
   if(performance&&(!['cocteleria','cafeteria'].includes(branch().slug)||!db.permission('sales.read')))throw new Error('No tienes acceso al análisis de meseros de este negocio.');
   if (mounted.has(host)) return;
   host.dataset.allianceTeamHost = '';
+  host.dataset.appearance = document.documentElement.dataset.appearance || 'light';
   const shadow = host.shadowRoot || host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
   style.textContent = ':host{display:block;min-width:0;font:400 15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#24282e}.setup-page.team-centre.embedded-team{padding:0;max-width:none;--accent:var(--branch-accent,#407dd6)}.modal-backdrop{z-index:500}';
   const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = cssUrl.href;
+  const night = document.createElement('link'); night.rel = 'stylesheet'; night.href = new URL('../team-night.css',cssUrl).href;
   const loaded = new Promise<void>((resolve, reject) => { link.onload = () => resolve(); link.onerror = () => reject(new Error('No se pudo cargar la presentación de Usuarios. Vuelve a abrir la sección.')); });
-  const root = document.createElement('div');root.style.setProperty('--branch-accent',getComputedStyle(host).getPropertyValue('--accent').trim()||branch().color||'#407dd6');
-  shadow.replaceChildren(link, style, root);
+  const root = document.createElement('div');root.style.setProperty('--branch-accent','var(--appearance-raw-accent,'+(getComputedStyle(host).getPropertyValue('--accent').trim()||branch().color||'#407dd6')+')');
+  shadow.replaceChildren(link, style, night, root);
   await loaded;
   if(!host.isConnected)return;
   useEmbeddedTransport((path, options, locationId) => db.adminRequest(path, options, locationId));
