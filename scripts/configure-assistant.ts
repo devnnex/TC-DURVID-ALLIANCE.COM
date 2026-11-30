@@ -3,6 +3,7 @@ import { executeSql } from './ords-sql.js';
 import { buildAssistantKnowledge } from './assistant-knowledge.js';
 const root=new URL('../',import.meta.url);
 const knowledge=await buildAssistantKnowledge();
+const sectionCount=Object.keys(knowledge.businesses).reduce((total,key)=>total+Object.keys(knowledge.businesses[key].sections).length,0);
 const literal=(s:string)=>"'"+s.replace(/'/g,"''")+"'";
 function clob(s:string){
  const chunks:string[]=[];let chunk='',size=0;
@@ -10,15 +11,19 @@ function clob(s:string){
  if(chunk)chunks.push(chunk);return chunks.map(p=>'TO_CLOB('+literal(p)+')').join('||');
 }
 if(!process.argv.includes('--apply')){
- console.log(`Olivia preparada: 3 negocios, ${Object.keys(knowledge.staff).length} funciones y ${knowledge.documents.length} manuales. --apply instala únicamente su configuración, paquete y ruta privada en Oracle.`);
+ console.log(`Olivia preparada: 3 negocios, ${sectionCount} guías de secciones y ${knowledge.documents.length} manuales. --apply instala únicamente su configuración, paquete y ruta privada en Oracle.`);
 }else{
  const key=process.env.OPENROUTER_API_KEY||'',model=process.env.OPENROUTER_MODEL||'openai/gpt-4.1';
  if(!/^sk-or-v1-[a-f0-9]{64}$/.test(key))throw Error('Configura OPENROUTER_API_KEY en .env privado.');
  if(!/^[a-z0-9._/-]{3,120}$/i.test(model))throw Error('OPENROUTER_MODEL no es válido.');
  const credentialCheck=await fetch('https://openrouter.ai/api/v1/key',{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(15000)});
  if(!credentialCheck.ok)throw Error('OpenRouter no aceptó la clave privada. Revisa su estado antes de publicar.');
- const models=await fetch('https://openrouter.ai/api/v1/models',{signal:AbortSignal.timeout(15000)}).then(r=>r.json()) as {data:Array<{id:string}>};
+ const models=await fetch('https://openrouter.ai/api/v1/models',{signal:AbortSignal.timeout(15000)}).then(r=>r.json()) as {data:Array<{id:string;supported_parameters?:string[];reasoning?:{mandatory?:boolean}}>};
  if(!models.data.some(m=>m.id===model))throw Error('El modelo configurado no está disponible en OpenRouter.');
+ const fallback=process.env.OPENROUTER_FALLBACK_MODEL||'nvidia/nemotron-3.5-super-vl:free';
+ const fallbackInfo=models.data.find(m=>m.id===fallback);
+ if(!fallback.endsWith(':free')||!fallbackInfo?.supported_parameters?.includes('structured_outputs')||fallbackInfo.reasoning?.mandatory)throw Error('El respaldo debe ser un modelo gratuito disponible, con salida estructurada y razonamiento opcional.');
+ knowledge.fallbackModel=fallback;
  const backup=(await executeSql("SELECT text FROM user_source WHERE name='ALLIANCE_API' AND type='PACKAGE BODY' ORDER BY line")).flatMap(r=>r.resultSet?.items||[]).map(r=>(r as {text:string}).text).join('');
  if(!backup.startsWith('PACKAGE BODY alliance_api'))throw Error('No fue posible respaldar la API publicada.');
  const source=await readFile(new URL('database/ords/api.sql',root),'utf8');

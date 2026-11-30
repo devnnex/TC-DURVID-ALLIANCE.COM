@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {backend} from './helpers/operational-backend.js';
 async function login(page:Page,branch='cocteleria'){
- const server=await backend(page);server.context.locations[0].slug=branch;
+ const server=await backend(page);server.context.locations[0].slug=branch;server.state.docs.business_settings[0].tips_enabled=true;
  await page.goto('/negocios/'+branch+'/admin.html');
  await expect(page.getByRole('button',{name:'Abrir asistente IA Olivia'})).toBeHidden();
  await page.locator('#loginForm [name=username]').fill('tester');await page.locator('#loginForm [name=pin]').fill('test-password');await page.locator('#loginForm button[type=submit]').click();
@@ -13,7 +13,7 @@ test('responde con contexto del negocio, conserva el hilo y navega a una secció
  const requests:any[]=[];
  await page.route('**/rpc',async route=>{
   const req=route.request().postDataJSON();if(req.path!=='/assistant/chat')return route.fallback();requests.push(req);
-  await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{answer:'En **Ventas** puedes abrir Estadísticas.\n\nElige el período que deseas revisar.',sections:['income','not-real','javascript:alert(1)']}})});
+  await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{scope:{branch:'cocteleria'},answer:'En **Ventas** puedes abrir Estadísticas.\n\nElige el período que deseas revisar.',sections:['income','not-real','javascript:alert(1)']}})});
  });
  await page.getByRole('button',{name:'Abrir asistente IA Olivia'}).click();
  const dialog=page.getByRole('dialog',{name:'Olivia IA'});await expect(dialog).toBeVisible();
@@ -42,7 +42,7 @@ test('muestra errores, permite reintentar y presenta la respuesta como texto seg
  await login(page);let count=0;
  await page.route('**/rpc',async route=>{
   const req=route.request().postDataJSON();if(req.path!=='/assistant/chat')return route.fallback();count++;
-  await route.fulfill({contentType:'application/json',body:JSON.stringify(count===1?{status:503,data:{error:{code:'ASSISTANT_UNAVAILABLE',message:'Servicio temporalmente no disponible.'}}}:{status:200,data:{answer:'<img src=x onerror="window.injected=true">\n\nPuedo explicarte el inventario.',sections:['inventory','users-forged']}})});
+  await route.fulfill({contentType:'application/json',body:JSON.stringify(count===1?{status:503,data:{error:{code:'ASSISTANT_UNAVAILABLE',message:'Servicio temporalmente no disponible.'}}}:{status:200,data:{scope:{branch:'cocteleria'},answer:'<img src=x onerror="window.injected=true">\n\nPuedo explicarte el inventario.',sections:['inventory','users-forged']}})});
  });
  await page.getByRole('button',{name:'Abrir asistente IA Olivia'}).click();const dialog=page.getByRole('dialog',{name:'Olivia IA'});
  await dialog.getByRole('textbox').fill('Explícame el inventario');await dialog.getByRole('button',{name:'Enviar pregunta'}).click();await expect(dialog.locator('.feedback')).toContainText('Servicio temporalmente no disponible');
@@ -52,7 +52,7 @@ test('muestra errores, permite reintentar y presenta la respuesta como texto seg
 });
 test('una respuesta tardía no reaparece después de limpiar la conversación',async({page})=>{
  await login(page);let release:()=>void=()=>{};const pending=new Promise<void>(resolve=>release=resolve);
- await page.route('**/rpc',async route=>{if(route.request().postDataJSON().path!=='/assistant/chat')return route.fallback();await pending;await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{answer:'Respuesta anterior',sections:[]}})});});
+ await page.route('**/rpc',async route=>{if(route.request().postDataJSON().path!=='/assistant/chat')return route.fallback();await pending;await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{scope:{branch:'cocteleria'},answer:'Respuesta anterior',sections:[]}})});});
  await page.getByRole('button',{name:'Abrir asistente IA Olivia'}).click();const dialog=page.getByRole('dialog',{name:'Olivia IA'});await dialog.getByRole('textbox').fill('Una duda');await dialog.getByRole('button',{name:'Enviar pregunta'}).click();await expect(dialog.locator('.thinking')).toBeVisible();await dialog.getByRole('button',{name:'Nueva conversación'}).click();release();await expect(dialog.locator('.welcome')).toBeVisible();await expect(dialog.locator('.message')).toHaveCount(0);
 });
 test('no instala el asistente en mesero, cliente ni pedidos públicos y lo oculta al cerrar sesión',async({page})=>{
@@ -60,4 +60,37 @@ test('no instala el asistente en mesero, cliente ni pedidos públicos y lo ocult
  for(const branch of ['cafeteria','cocteleria','gcobarf'])for(const file of ['index.html','cliente.html',...(branch==='gcobarf'?['pedidos.html']:[])]){
   await page.goto(`/negocios/${branch}/${file}`);await expect(page.locator('#olivia-assistant')).toHaveCount(0);
  }
+});
+test('permite preguntar por las trece secciones desde Inicio y usa los nombres del menú',async({page})=>{
+ await login(page);await expect(page.locator('.admin-sidebar [href="#tips"]')).toBeVisible();
+ const expected=['dashboard','accounts','customers','tips','inventory','costing','materials','movements','income','supplies','menu','users','brand'];
+ const requests:any[]=[];
+ await page.route('**/rpc',async route=>{const req=route.request().postDataJSON();if(req.path!=='/assistant/chat')return route.fallback();requests.push(req);await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{scope:{branch:'cocteleria'},answer:'Te explico la sección de este negocio.',sections:[]}})});});
+ await page.getByRole('button',{name:'Abrir asistente IA Olivia'}).click();const dialog=page.getByRole('dialog',{name:'Olivia IA'});
+ expect((await dialog.locator('[data-topic]').evaluateAll(nodes=>nodes.map(node=>(node as HTMLElement).dataset.topic))).sort()).toEqual(expected.sort());
+ for(const id of expected){
+  await dialog.locator('.section-browser summary').click();const topic=dialog.locator(`[data-topic="${id}"]`);await expect(topic).toBeVisible();const name=(await topic.innerText()).trim();await topic.click();
+  await expect(dialog.locator('.message.assistant')).toHaveCount(1);const request=requests.at(-1);expect(request.body.section).toBe('dashboard');expect(request.body.sections.sort()).toEqual([...expected].sort());expect(request.body.messages[0].content).toContain(name);
+  await dialog.getByRole('button',{name:'Nueva conversación'}).click();
+ }
+});
+test('descarta una respuesta identificada como otro negocio',async({page})=>{
+ await login(page);await page.route('**/rpc',async route=>{if(route.request().postDataJSON().path!=='/assistant/chat')return route.fallback();await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{scope:{branch:'gcobarf'},answer:'Contenido de otro negocio que no debe verse.',sections:['inventory']}})});});
+ await page.getByRole('button',{name:'Abrir asistente IA Olivia'}).click();const dialog=page.getByRole('dialog',{name:'Olivia IA'});await dialog.getByRole('textbox').fill('Una pregunta');await dialog.getByRole('button',{name:'Enviar pregunta'}).click();
+ await expect(dialog.locator('.feedback')).toContainText('No pude verificar el negocio');await expect(dialog.locator('.message.assistant')).toHaveCount(0);await expect(dialog).not.toContainText('Contenido de otro negocio');
+});
+test('tres negocios atienden conversaciones simultáneas sin compartir historial',async({browser})=>{
+ test.setTimeout(60000);
+ const contexts=await Promise.all(['cafeteria','cocteleria','gcobarf'].map(()=>browser.newContext()));
+ const releases=new Map<string,()=>void>(),requests=new Map<string,any[]>();
+ try{
+  const tabs=await Promise.all(['cafeteria','cocteleria','gcobarf'].map(async(branch,i)=>{
+   const page=await contexts[i].newPage();await login(page,branch);requests.set(branch,[]);
+   await page.route('**/rpc',async route=>{const req=route.request().postDataJSON();if(req.path!=='/assistant/chat')return route.fallback();requests.get(branch)!.push(req);if(requests.get(branch)!.length===1)await new Promise<void>(resolve=>releases.set(branch,resolve));await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{scope:{branch},answer:'Respuesta exclusiva de '+branch,sections:['income']}})});});
+   await page.getByRole('button',{name:'Abrir asistente IA Olivia'}).click();const dialog=page.getByRole('dialog',{name:'Olivia IA'});await dialog.getByRole('textbox').fill('Primera consulta de '+branch);await dialog.getByRole('button',{name:'Enviar pregunta'}).click();return {page,dialog,branch};
+  }));
+  await expect.poll(()=>releases.size).toBe(3);
+  for(const branch of ['gcobarf','cafeteria','cocteleria'])releases.get(branch)!();
+  await Promise.all(tabs.map(async({dialog,branch})=>{await expect(dialog.locator('.message.assistant .bubble')).toHaveText('Respuesta exclusiva de '+branch);await dialog.getByRole('textbox').fill('Seguimiento de '+branch);await dialog.getByRole('button',{name:'Enviar pregunta'}).click();await expect(dialog.locator('.message.assistant')).toHaveCount(2);const req=requests.get(branch)![1];expect(req.body.branch).toBe(branch);expect(req.body.messages.map((m:any)=>m.role)).toEqual(['user','assistant','user']);expect(req.body.messages.every((m:any)=>m.content.includes(branch))).toBe(true);}));
+ }finally{for(const release of releases.values())release();await Promise.all(contexts.map(context=>context.close()));}
 });
