@@ -18,7 +18,7 @@ test('un conflicto entre equipos queda visible y conserva la venta pendiente',as
 
 
 test('entrar sin internet verifica la contraseña local y conserva los pendientes después de salir',async({page,context})=>{
-  test.setTimeout(60000);const server=await backend(page);await ready(page);await context.setOffline(true);await sell(page);await page.locator('#logoutButton').click();await expect(page.locator('#adminLogin')).toBeVisible();await expect.poll(()=>page.evaluate(async()=>{const key=(window as any).AllianceOfflineAuth.credentialKey('tc-alliance','tester');return !!((await (window as any).AllianceOffline.authStore.get(key))?.requireOnlineLogin||localStorage.getItem('alliance-offline-revoked:'+key));})).toBe(true);
+  test.setTimeout(60000);const server=await backend(page);await ready(page);await context.setOffline(true);await sell(page);await page.locator('#logoutButton').click();await expect(page.locator('#adminLogin')).toBeVisible();await expect.poll(()=>page.evaluate(()=>!!(window as any).AllianceOffline?.authStore)).toBe(true);await expect.poll(()=>page.evaluate(async()=>{const key=(window as any).AllianceOfflineAuth.credentialKey('tc-alliance','tester');return !!((await (window as any).AllianceOffline.authStore.get(key))?.requireOnlineLogin||localStorage.getItem('alliance-offline-revoked:'+key));})).toBe(true);
   // A navigation can interrupt IndexedDB cleanup; the immediate revocation marker remains authoritative.
   await page.evaluate(async()=>{const w=window as any,key=w.AllianceOfflineAuth.credentialKey('tc-alliance','tester'),profile=await w.AllianceOffline.authStore.get(key);profile.requireOnlineLogin=false;await w.AllianceOffline.authStore.put(profile);});
   await page.locator('#loginForm [name=username]').fill('tester');await page.locator('#loginForm [name=pin]').fill('incorrecta');await page.locator('#loginForm button[type=submit]').click();await expect(page.locator('#adminLogin')).toBeVisible();await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled();expect(server.state.sales).toHaveLength(0);
@@ -48,10 +48,9 @@ test('una receta cambiada mientras no había internet se revisa antes de descont
 });
 
 
-test('el registro local responde sin esperar una confirmación lenta de Oracle',async({page})=>{
+test('con conexion la venta espera la confirmacion de Oracle',async({page})=>{
  const server=await backend(page,{syncDelay:1200});await ready(page);await sell(page);
- // The local result exists before the delayed server accepts it, independently of disk or CI scheduling speed.
- expect(server.state.sales).toHaveLength(0);expect(await page.evaluate(()=>(window as any).AllianceOffline.status().pending)).toBeGreaterThan(0);await expect.poll(()=>page.evaluate(()=>(window as any).AllianceOffline.status().pending),{timeout:30000}).toBe(0);expect(server.state.sales).toHaveLength(1);
+ expect(server.state.sales).toHaveLength(1);expect(await page.evaluate(()=>(window as any).AllianceOffline.status().pending)).toBe(0);
 });
 
 

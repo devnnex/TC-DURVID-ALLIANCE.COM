@@ -158,6 +158,26 @@ CREATE OR REPLACE PACKAGE BODY alliance_costing AS
       FOR h IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='costing_approved' ORDER BY created_at DESC) LOOP
         model_json:=JSON_OBJECT_T.parse(h.data_json);model_json.remove('model');BEGIN actor_id_value:=model_json.get_string('actor');SELECT full_name INTO actor_name FROM users WHERE business_id=p_business AND id=actor_id_value;model_json.put('actorName',actor_name);EXCEPTION WHEN NO_DATA_FOUND THEN NULL;END;approved_json.append(model_json);
       END LOOP;r.put('approved',approved_json);RETURN r;
+    ELSIF p_action='costing_recipe_delete' THEN
+      alliance_security.keys_only(p_payload,'recipeId,revision');alliance_security.require_location(p_user,p_business,p_location,'products.write');
+      IF NOT alliance_security.location_owner(p_user,p_business,p_location) THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede eliminar recetas.');END IF;
+      numeric_value(p_payload,'revision',0,1e12);recipe_id:=alliance_security.text_value(p_payload,'recipeId',80,'^[a-zA-Z0-9_-]+$');alliance_pos_store.lock_scope(p_business,p_location);
+      o:=alliance_pos_store.document(p_business,p_location,'costing','primary');
+      IF o IS NULL OR o.get_number('revision')<>p_payload.get_number('revision') THEN alliance_security.fail(409,'COSTING_CONFLICT','El costeo cambio. Recarga antes de eliminar. Tu borrador se conserva.');END IF;
+      old_json:=o.to_clob;model_json:=o.get_object('model');
+      DECLARE recipes JSON_ARRAY_T:=model_json.get_array('recipes');expenses JSON_ARRAY_T:=model_json.get_array('expenses');item JSON_OBJECT_T;found BOOLEAN:=FALSE;
+      BEGIN
+        FOR i IN REVERSE 0..recipes.get_size-1 LOOP item:=TREAT(recipes.get(i) AS JSON_OBJECT_T);IF item.get_string('id')=recipe_id THEN recipes.remove(i);found:=TRUE;END IF;END LOOP;
+        IF NOT found THEN alliance_security.fail(404,'NOT_FOUND','La receta ya no esta disponible.');END IF;
+        FOR i IN REVERSE 0..expenses.get_size-1 LOOP item:=TREAT(expenses.get(i) AS JSON_OBJECT_T);IF item.get_string('recipeId')=recipe_id THEN expenses.remove(i);END IF;END LOOP;
+        model_json.put('recipes',recipes);model_json.put('expenses',expenses);
+      END;
+      -- Removing a saved sheet does not undo production or revalidate historical materials.
+      revision_value:=o.get_number('revision')+1;o.put('model',model_json);o.put('revision',revision_value);o.put('actor',p_user);o.put('updatedAt',alliance_pos_store.stamp);
+      alliance_pos_store.put_document(p_business,p_location,'costing','primary',o);new_json:=o.to_clob;
+      INSERT INTO administration_audit(id,business_id,actor_user_id,action,entity_id,before_json,after_json) VALUES(alliance_security.new_id,p_business,p_user,'COSTING_RECIPE_DELETE',p_location,old_json,new_json);
+      alliance_activity.costing_changes(p_user,p_business,p_location,old_json,model_json);
+      SELECT full_name INTO actor_name FROM users WHERE business_id=p_business AND id=p_user;r.put('revision',revision_value);r.put('actorName',actor_name);r.put('deleted',TRUE);RETURN r;
     ELSIF p_action IN('costing_approve','costing_product_load','costing_product_delete') THEN
       IF p_action='costing_approve' THEN alliance_security.keys_only(p_payload,'recipeId,revision');ELSE alliance_security.keys_only(p_payload,'recipeId');END IF;
       recipe_id:=alliance_security.text_value(p_payload,'recipeId',80,'^[a-zA-Z0-9_-]+$');

@@ -14,7 +14,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_gcobarf_access AS
     IF NOT restricted(u,b,l) THEN RETURN;END IF;
     IF a='operations_apply' THEN c:=p.get_string('command');END IF;
     IF a='query' THEN t:=p.get_string('table');END IF;
-    IF a IN('costing_load','costing_product_load','costing_save','costing_approve','costing_product_delete','get_income_report','get_inventory_movements','materials_ledger')
+    IF a IN('costing_recipe_delete','costing_load','costing_product_load','costing_save','costing_approve','costing_product_delete','get_income_report','get_inventory_movements','materials_ledger')
       OR a IN('upsert_inventory','sync_inventory','adjust_inventory','set_inventory_stock','delete_inventory','clear_inventory','clear_inventory_movements','update_inventory_movement_cost')
       OR (a='query' AND p.get_string('op')<>'select' AND t IN('menu_items','menu_categories'))
       OR (a='operations_apply' AND (c LIKE 'materials_%' OR c LIKE 'ingredient_%' OR c IN('recipe_link','purchase_update','purchase_delete','policy_save'))) THEN

@@ -75,7 +75,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos AS
     ELSIF a IN('record_sale','edit_sale','delete_sale','clear_income') THEN need('sales.write');IF a<>'record_sale' THEN boss;END IF;
     ELSIF a='customer_payment' THEN need('sales.write');need('customers.read');
     ELSIF a IN('upsert_inventory','sync_inventory','adjust_inventory','set_inventory_stock','delete_inventory','update_inventory_movement_cost','clear_inventory','clear_inventory_movements') THEN need('inventory.write');IF a IN('delete_inventory','clear_inventory','clear_inventory_movements','update_inventory_movement_cost') THEN boss;END IF;
-    ELSIF a IN('costing_save','costing_approve','costing_product_delete','gcobarf_work_save') THEN need('inventory.read');need('products.write');
+    ELSIF a IN('costing_recipe_delete','costing_save','costing_approve','costing_product_delete','gcobarf_work_save') THEN need('inventory.read');need('products.write');
     ELSIF a IN('order_accept','order_reject','order_cancel') THEN IF NOT has('service.write') AND NOT has('kitchen.write') THEN alliance_security.fail(403,'FORBIDDEN','Tu usuario no puede atender comandas.');END IF;IF a='order_cancel' THEN boss;END IF;
     ELSIF a IN('order_submit','createServiceRequest','createServiceRequestsBatch','acknowledgeServiceRequests','resolveBill') THEN need('service.write');
     ELSIF a IN('sendChatMessage','closeChatSession','broadcast') THEN need('service.read');need('service.write');
@@ -93,7 +93,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos AS
     IF action_value='bootstrap' THEN
       initialize(p_business,p_location);r.put('business',alliance_pos_store.document(p_business,p_location,'business_settings','primary'));r.put('tables',alliance_pos_store.list_documents(p_business,p_location,'restaurant_tables'));r.put('categories',alliance_pos_store.list_documents(p_business,p_location,'menu_categories'));r.put('items',alliance_pos_store.list_documents(p_business,p_location,'menu_items'));arr:=JSON_ARRAY_T();FOR x IN(SELECT id FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='op_recipes') LOOP arr.append(x.id);END LOOP;r.put('preparedProductIds',arr);r.put('value',JSON_OBJECT_T(r.to_clob));RETURN r;
     END IF;
-    is_write:=action_value NOT IN('sales_gate_status','gcobarf_work_load','getAdminSnapshot','query','get_inventory','get_inventory_movements','get_income_report','status','remote_bootstrap','listChatMessages','getClientSnapshot','getEvents','costing_load','costing_product_load','operations_snapshot','operations_device','orders_revision','customer_history','stock_alert_feed','ingredient_transfer_feed','materials_ledger','tips_snapshot','tips_source');
+    is_write:=action_value NOT IN('sales_gate_status','gcobarf_work_load','getAdminSnapshot','query','get_inventory','get_inventory_movements','get_income_report','status','remote_bootstrap','listChatMessages','getClientSnapshot','getEvents','costing_load','costing_product_load','operations_snapshot','operations_device','operations_revision','orders_revision','customer_history','stock_alert_feed','ingredient_transfer_feed','materials_ledger','tips_snapshot','tips_source');
     IF action_value='query' THEN is_write:=payload.get_string('op')<>'select';END IF;
     IF is_write THEN
       grants_hash:=alliance_security.hash_text(q.get_array(p_location).to_string||CASE WHEN alliance_material_ledger.allowed(p_user,p_business,p_location) THEN ':private-costs' ELSE ':standard' END);
@@ -110,7 +110,8 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos AS
       END IF;
     END IF;
     IF is_write THEN alliance_sales_gate.guard_sale(p_user,p_business,p_location,action_value,payload);END IF;
-    IF action_value IN('sales_gate_status','sales_gate_close','sales_gate_request','sales_gate_approve') THEN r.put('value',alliance_sales_gate.run_action(p_user,p_business,p_location,action_value,payload));
+    IF action_value='operations_revision' THEN alliance_security.keys_only(payload,'');value_json:=JSON_OBJECT_T();value_json.put('revision',alliance_pos_store.report_revision(p_business,p_location));r.put('value',value_json);
+    ELSIF action_value IN('sales_gate_status','sales_gate_close','sales_gate_request','sales_gate_approve') THEN r.put('value',alliance_sales_gate.run_action(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value IN('gcobarf_work_load','gcobarf_work_save') THEN r.put('value',alliance_gcobarf_access.work(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value IN('tips_snapshot','tips_source','tips_distribute','tips_void') THEN r.put('value',alliance_tips.run_action(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value='materials_ledger' THEN r.put('value',alliance_material_ledger.report(p_user,p_business,p_location,payload));
@@ -118,7 +119,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos AS
     ELSIF action_value IN('stock_alert_feed','stock_alert_subscribe','stock_alert_unsubscribe') THEN r.put('value',alliance_stock_notifications.run_action(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value IN('operations_snapshot','operations_apply','operations_device','customer_history') THEN r.put('value',alliance_operations_commands.run_action(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value IN('orders_revision','order_submit','order_accept','order_reject','order_cancel') THEN r.put('value',alliance_orders.run_action(p_user,p_business,p_location,action_value,payload));
-    ELSIF action_value IN('costing_load','costing_product_load','costing_save','costing_approve','costing_product_delete') THEN r.put('value',alliance_costing.run_action(p_user,p_business,p_location,action_value,payload));
+    ELSIF action_value IN('costing_load','costing_product_load','costing_recipe_delete','costing_save','costing_approve','costing_product_delete') THEN r.put('value',alliance_costing.run_action(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value IN('broadcast','getEvents') THEN r.put('value',events(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value='query' THEN
       IF is_write THEN alliance_operations.guard_versions(p_business,p_location,payload);END IF;
@@ -160,7 +161,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos AS
       ELSE out_json:=JSON_ARRAY_T();FOR x IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='chat_messages' AND JSON_VALUE(data_json,'$.session_id')=id_value ORDER BY created_at,id) LOOP out_json.append(JSON_OBJECT_T(x.data_json));END LOOP;value_json:=JSON_OBJECT_T();value_json.put('messages',out_json);END IF;r.put('value',value_json);
     ELSE alliance_security.fail(404,'NOT_FOUND','Accion no disponible.');END IF;
     IF is_write AND action_value NOT IN('operations_apply','tips_distribute','tips_void') THEN alliance_activity.pos_event(p_user,p_business,p_location,action_value,payload);END IF;
-    IF is_write THEN alliance_pos_store.put_document(p_business,p_location,'op_reportsync','primary',JSON_OBJECT_T('{}'));IF action_value IN('record_sale','edit_sale','upsert_inventory','adjust_inventory','set_inventory_stock','delete_inventory','clear_inventory','costing_save','costing_product_delete','operations_apply') OR action_value LIKE 'order_%' OR (action_value='query' AND payload.get_string('table') IN('menu_items','session_items','table_sessions')) THEN alliance_notices.changed(p_business,p_location);END IF;END IF;
+    IF is_write THEN alliance_pos_store.put_document(p_business,p_location,'op_reportsync','primary',JSON_OBJECT_T('{}'));IF action_value IN('record_sale','edit_sale','upsert_inventory','adjust_inventory','set_inventory_stock','delete_inventory','clear_inventory','costing_recipe_delete','costing_save','costing_product_delete','operations_apply') OR action_value LIKE 'order_%' OR (action_value='query' AND payload.get_string('table') IN('menu_items','session_items','table_sessions')) THEN alliance_notices.changed(p_business,p_location);END IF;END IF;
     IF is_write AND job_id IS NOT NULL THEN cached_result:=JSON_OBJECT_T(r.to_clob);cached_result.put('_grants',grants_hash);save_value:=cached_result.to_clob;compressed_value:=alliance_receipt_storage.compress_result(save_value);IF compressed_value IS NOT NULL THEN save_value:='{"codec":"gzip-v1"}';END IF;INSERT INTO alliance_pos_receipts(business_id,location_id,id,actor_user_id,fingerprint,result_json,result_compressed)VALUES(p_business,p_location,job_id,p_user,digest,save_value,compressed_value);IF DBMS_LOB.ISTEMPORARY(compressed_value)=1 THEN DBMS_LOB.FREETEMPORARY(compressed_value);END IF;END IF;IF alliance_gcobarf_access.restricted(p_user,p_business,p_location) THEN r:=alliance_gcobarf_access.redact(r);END IF;RETURN r;
   END;
   FUNCTION public_dispatch(p_body JSON_OBJECT_T) RETURN JSON_OBJECT_T IS
