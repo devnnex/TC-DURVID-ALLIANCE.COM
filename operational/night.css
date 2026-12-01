@@ -1188,6 +1188,15 @@ html[data-appearance="dark"] .is-digital-menu-editor .material-supply-details .m
 html[data-appearance="dark"] .is-digital-menu-editor .material-supply-details[open] summary:after{color:var(--night-muted)}
 html[data-appearance="dark"] .prepared-transfer-balances>span{border:1px solid var(--night-line);background:var(--night-raised);color:var(--night-text)}
 html[data-appearance="dark"] .prepared-transfer-balances strong{color:var(--night-text)}
+html[data-appearance="dark"] .materials-selection{border:1px solid var(--night-line);background:linear-gradient(110deg,var(--night-raised),var(--night-surface));color:var(--night-text)}
+html[data-appearance="dark"] .materials-selection [role=status]{color:var(--night-muted)}
+html[data-appearance="dark"] .materials-selection-actions .danger{color:var(--night-danger);background:var(--night-surface);border:1px solid var(--night-line)}
+html[data-appearance="dark"] .material-pick:has(input:focus-visible){outline:2px solid var(--night-info)}
+html[data-appearance="dark"] .material-card.is-selected{border-color:var(--night-success);background:var(--night-raised)}
+html[data-appearance="dark"][data-appearance=dark] .materials-selection{border-color:var(--night-line,var(--night-line));color:var(--night-text,var(--night-text))}
+html[data-appearance="dark"][data-appearance=dark] .materials-selection [role=status]{color:var(--night-muted,var(--night-muted))}
+html[data-appearance="dark"][data-appearance=dark] .material-card.is-selected{border-color:var(--night-success)}
+html[data-appearance="dark"][data-appearance=dark] .materials-selection-actions .danger{color:var(--night-danger,var(--night-danger));border-color:var(--night-line,var(--night-line))}
 html[data-appearance="dark"] .ingredient-yield-dialog{border:1px solid var(--night-line);background:var(--night-surface)}
 html[data-appearance="dark"] .ingredient-yield-dialog header p{color:var(--night-muted)}
 html[data-appearance="dark"] .yield-purchase output,html[data-appearance="dark"] .yield-used output{border:1px solid var(--night-line);background:var(--night-raised);color:var(--night-text)}

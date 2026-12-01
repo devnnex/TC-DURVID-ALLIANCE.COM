@@ -4257,7 +4257,7 @@ const App = (() => {
     const search = $("#consumptionProductSearch");
     if (!item || !form || !search) return;
     const a = consumptionAvailability(item,consumptionCapacities());
-    if (a.out) {toast('Este producto está agotado. Revisa su inventario o abastece los insumos.','error');return;}
+    if (a.out) {if(window.MaterialsPanel&&MaterialsPanel.available(item.id)===0&&!await MaterialsPanel.canSelect([...state.consumptionDrafts.filter((_,i)=>i!==state.consumptionDraftEditIndex),{menuItemId:item.id,quantity:1}],form.session_item_id.value))return;toast('Este producto está agotado. Revisa su inventario o abastece los insumos.','error');return;}
     if(window.MaterialsPanel&&!await MaterialsPanel.canSelect([...state.consumptionDrafts.filter((_,i)=>i!==state.consumptionDraftEditIndex),{menuItemId:item.id,quantity:1}],form.session_item_id.value))return;
     form.menu_item_id.value = item.id;
     form.item_name.value = item.name || "";

@@ -26,6 +26,17 @@ CREATE OR REPLACE PACKAGE BODY alliance_operations_sales AS
     lines JSON_ARRAY_T:=invoice.get_array('items');payments JSON_ARRAY_T:=invoice.get_array('payments');line JSON_OBJECT_T;prep JSON_OBJECT_T;pay JSON_OBJECT_T;recipe JSON_OBJECT_T;parts JSON_ARRAY_T;part JSON_OBJECT_T;ingredient JSON_OBJECT_T;customer JSON_OBJECT_T;debt JSON_OBJECT_T;cash_session JSON_OBJECT_T;settings JSON_OBJECT_T;
     quantity_value NUMBER;credit_value NUMBER:=0;cash_value NUMBER:=0;owed NUMBER;customer_id VARCHAR2(80):=invoice.get_string('customerId');sale_id VARCHAR2(80):=invoice.get_string('id');due_value VARCHAR2(10);date_check DATE;
   BEGIN
+    -- Check retired inputs before cash, credit or preparation records change.
+    -- An active preparation already deducted its ingredients and can still close.
+    FOR i IN 0..lines.get_size-1 LOOP
+      line:=TREAT(lines.get(i) AS JSON_OBJECT_T);recipe:=recipe_for(b,l,line.get_string('menu_item_id'));
+      IF recipe IS NOT NULL THEN
+        prep:=alliance_operations.get_row(b,l,'preparations',line.get_string('id'));
+        IF prep IS NULL OR prep.get_string('status')<>'active' OR NVL(prep.get_string('sessionId'),'~')<>NVL(invoice.get_string('sessionId'),'~') OR NVL(prep.get_string('productId'),'~')<>NVL(line.get_string('menu_item_id'),'~') OR prep.get_number('quantity')<>line.get_number('quantity') THEN
+          parts:=recipe.get_array('lines');FOR j IN 0..parts.get_size-1 LOOP part:=TREAT(parts.get(j) AS JSON_OBJECT_T);ingredient:=alliance_operations.raw_item(b,l,part.get_string('ingredientId'));IF ingredient.get_boolean('archived') THEN alliance_security.fail(409,'MATERIALS_MISSING','Falta '||ingredient.get_string('name')||' para preparar este producto. El insumo fue retirado; selecciona un reemplazo disponible.');END IF;END LOOP;
+        END IF;
+      END IF;
+    END LOOP;
     IF customer_id IS NOT NULL THEN customer:=alliance_operations.get_row(b,l,'customers',customer_id);IF customer IS NULL OR NOT customer.get_boolean('active') THEN alliance_security.fail(403,'CUSTOMER_MISSING','Cliente no disponible en esta sucursal.');END IF;invoice.put('customerName',customer.get_string('name'));invoice.put('payerName',customer.get_string('name'));END IF;
     FOR i IN 0..payments.get_size-1 LOOP pay:=TREAT(payments.get(i) AS JSON_OBJECT_T);IF pay.get_string('method')='credit' THEN credit_value:=credit_value+pay.get_number('amount');ELSIF pay.get_string('method')='cash' THEN cash_value:=cash_value+pay.get_number('amount');END IF;END LOOP;
     IF credit_value>0 THEN
