@@ -72,4 +72,4 @@ html,body{height:100%;min-height:100%;overflow-x:clip;overflow-y:auto}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 :where(button,a[href],summary,[role="button"],input[type="button"],input[type="submit"],input[type="reset"],input[type="checkbox"],input[type="radio"]){touch-action:manipulation}
 
-.system-gcobarf .card-art-pet{inset:0;opacity:1;background:#00033b}.system-gcobarf .card-art-pet:before,.system-gcobarf .card-art-pet:after{display:none}.portal-gcobarf-logo{width:100%;height:100%;object-fit:contain;object-position:center}.system-gcobarf .card-content{visibility:hidden}.system-gcobarf .card-index,.system-gcobarf .card-bottom{position:relative;z-index:2;text-shadow:0 1px 5px #000}
+.system-gcobarf .card-art-pet{inset:0;opacity:1}.system-gcobarf .card-art-pet:before,.system-gcobarf .card-art-pet:after{display:none}.portal-gcobarf-logo{display:block;width:100%;height:100%;object-fit:fill;object-position:center}.system-gcobarf .card-content{visibility:hidden}.system-gcobarf .card-index,.system-gcobarf .card-bottom{position:relative;z-index:2;text-shadow:0 1px 5px #000}

@@ -29,3 +29,40 @@ test('el jefe recibe la observacion junto a la receta completa y sus costos',asy
  const server=await backend(page);server.context.locations[0].slug='gcobarf';server.state.units.push({id:'g',name:'Gramos',dimension:'MASS',factor:1});server.state.costing={revision:2,approved:[],history:[],productionReports:[{id:'plan',targetOutput:10,actualOutput:8,note:'Merma de preparacion',actorName:'Personal de prueba'}],model:{settings:{monthlyUnits:null,monthlyMinutes:null,taxRate:0,taxMode:'included'},ingredients:[{id:'i',name:'Pollo',unit:'g',quantity:1000,purchasePrice:21370,yieldPercent:100,purchaseTaxRate:0,recoverableTax:false}],expenses:[],channels:[{id:'direct',name:'Directo',salesPercent:0,paymentPercent:0,flatFee:0,feeBase:'net'}],recipes:[{id:'plan',name:'Produccion completa',output:8,size:'',category:'',wastePercent:0,currentPrice:50000,targetPercent:30,marginMode:'margin',channelId:'direct',pricingBasis:'production',minutes:null,monthlyUnits:null,productionDate:'2026-12-01',lines:[{ingredientId:'i',unit:'g',quantity:350,initialQuantity:400}]}]}};
  await ready(page,'','gcobarf');await page.locator('.admin-sidebar [href="#costing"]').click();const report=page.locator('.gco-chief-report');await expect(report).toContainText('10 unidades');await expect(report).toContainText('8 unidades');await expect(report).toContainText('Merma de preparacion');await expect(page.locator('[data-saved-sheets]')).toContainText('Costo de producción por unidad');await expect(page.locator('#costingContent')).toContainText('$');
 });
+
+test('personal conserva la hoja y el borrador al navegar y sincronizar datos sin cambios',async({page})=>{
+ const server=await staff(page);
+ await page.locator('.admin-sidebar [href="#costing"]').click();
+ const work=page.locator('.gco-staff-work');await expect(work).toBeVisible();
+ await work.locator('[data-initial]').evaluate(el=>(window as any).__steadyStaffInput=el);
+ await page.evaluate(()=>document.dispatchEvent(new CustomEvent('alliance-shared-changed')));
+ await page.waitForTimeout(200);
+ expect(await page.evaluate(()=>(window as any).__steadyStaffInput.isConnected)).toBe(true);
+ server.plans.revision++;server.plans.plans[0].targetOutput=12;
+ await page.evaluate(()=>document.dispatchEvent(new CustomEvent('alliance-shared-changed')));
+ await expect(work.locator('.gco-production-target')).toContainText('12 unidades');
+ await work.locator('[data-initial]').evaluate(el=>(window as any).__steadyStaffInput=el);
+ await work.locator('[data-initial]').fill('400');await work.locator('[data-final]').fill('350');await work.locator('[name=actualOutput]').fill('8');await work.locator('[name=note]').fill('Borrador en curso');
+ await page.locator('.admin-sidebar [href="#dashboard"]').click();await page.locator('.admin-sidebar [href="#costing"]').click();
+ await expect(page.locator('#costing.section-active')).toBeVisible();await page.waitForTimeout(200);
+ expect(await page.evaluate(()=>(window as any).__steadyStaffInput.isConnected)).toBe(true);
+ await expect(work.locator('[data-initial]')).toHaveValue('400');await expect(work.locator('[data-final]')).toHaveValue('350');await expect(work.locator('[name=actualOutput]')).toHaveValue('8');await expect(work.locator('[name=note]')).toHaveValue('Borrador en curso');expect(server.saved).toHaveLength(0);
+});
+
+test('cambiar entre jefe y personal restaura la vista y los controles correctos',async({page})=>{
+ const server=await staff(page);await page.locator('.admin-sidebar [href="#costing"]').click();await expect(page.locator('.gco-staff-work')).toBeVisible();
+ const changeRole=async(chief:boolean)=>{server.context.is_owner=chief;await page.evaluate(chief=>{const w=window as any;w.OracleDb.identity().context.is_owner=chief;w.dispatchEvent(new Event('alliance-session-verified'));w.CostingPanel.mount();},chief);};
+ await changeRole(true);await expect(page.locator('#costingReload')).toBeEnabled();await expect(page.locator('.gco-staff-work')).toHaveCount(0);await expect(page.locator('#costingExcel')).toBeVisible();
+ await changeRole(false);await expect(page.locator('.gco-staff-work')).toBeVisible();
+ await changeRole(true);await expect(page.locator('.gco-staff-work')).toHaveCount(0);await expect(page.locator('#costingExcel')).toBeVisible();await expect(page.locator('#costingSave')).toBeVisible();
+});
+
+test('una respuesta pendiente del jefe no reemplaza la vista al retirar su rol',async({page})=>{
+ const server=await staff(page);await page.locator('.admin-sidebar [href="#costing"]').click();await expect(page.locator('.gco-staff-work')).toBeVisible();
+ let entered=false,release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);
+ await page.context().route(/\/api\/v1\/(?:file\/)?rpc$/,async route=>{const request=route.request().postDataJSON();if(request.body?.action!=='costing_load')return route.fallback();entered=true;await gate;await route.fulfill({contentType:'application/json',body:JSON.stringify({status:200,data:{value:server.state.costing}})});});
+ server.context.is_owner=true;await page.evaluate(()=>{const w=window as any;w.OracleDb.identity().context.is_owner=true;w.dispatchEvent(new Event('alliance-session-verified'));w.CostingPanel.mount();});await expect.poll(()=>entered).toBe(true);
+ server.context.is_owner=false;await page.evaluate(()=>{const w=window as any;w.OracleDb.identity().context.is_owner=false;w.dispatchEvent(new Event('alliance-session-verified'));w.CostingPanel.mount();});await expect(page.locator('.gco-staff-work')).toBeVisible();
+ const response=page.waitForResponse(async response=>{const request=response.request();return request.method()==='POST'&&request.postDataJSON()?.body?.action==='costing_load';});release();await response;
+ await expect.poll(()=>page.locator('#costingContent .gco-staff-work').count()).toBe(1);await page.waitForTimeout(250);await expect(page.locator('.gco-staff-work')).toBeVisible();await expect(page.locator('#costingExcel')).toBeHidden();
+});

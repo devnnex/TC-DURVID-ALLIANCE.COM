@@ -1177,26 +1177,28 @@ const App = (() => {
     replacePwaManifestLink(state.pwaManifestObjectUrl);
   };
 
+  const brandLogos=new WeakMap();let publishedBrand='';
   const renderBrand = () => {
     window.AllianceBrand={name:state.business?.business_name||window.BRANCH_CONFIG.name,logo:state.business?.logo_url||'../../assets/pwa-192.png',slug:window.BRANCH_CONFIG.slug};
-    document.dispatchEvent(new CustomEvent('alliance-brand-updated',{detail:window.AllianceBrand}));
+    const brandSignature=JSON.stringify([window.AllianceBrand,state.business?.accent_color,state.business?.cover_url]),brandChanged=brandSignature!==publishedBrand;
+    if(brandChanged){publishedBrand=brandSignature;document.dispatchEvent(new CustomEvent('alliance-brand-updated',{detail:window.AllianceBrand}));}
     const logo = state.business?.logo_url
       ? `<img src="${escapeHTML(state.business.logo_url)}" alt="${escapeHTML(state.business.business_name)}" class="brand-logo">`
       : `<div class="brand-mark">${icon("utensils", 24)}</div>`;
     $$(".js-business-name").forEach((el) => {
-      el.textContent = state.business?.business_name || "Tu restaurante";
+      const name=state.business?.business_name || "Tu restaurante";if(el.textContent!==name)el.textContent=name;
     });
     $$(".js-business-subtitle").forEach((el) => {
       el.textContent = state.business?.subtitle || (window.BRANCH_CONFIG?.slug==='gcobarf'?"Programa entregas y organiza los consumos de tus clientes.":"Servicio a la mesa rapido y claro");
     });
     $$(".js-brand-logo").forEach((el) => {
-      el.innerHTML = logo;
+      if(brandLogos.get(el)!==logo){brandLogos.set(el,logo);el.innerHTML=logo;}
     });
     const cover = $(".client-hero");
     if (cover && state.business?.cover_url) {
       cover.style.backgroundImage = `linear-gradient(180deg, rgba(12,13,17,.40), rgba(12,13,17,.88)), url('${state.business.cover_url}')`;
     }
-    if (state.business) void syncPwaBranding();
+    if (state.business&&brandChanged) void syncPwaBranding();
   };
 
   const renderTablePicker = () => {
@@ -9823,7 +9825,6 @@ const App = (() => {
         state.sb.setAuthToken(session.token);
         BranchStorage.setItem("la_licorera_17_admin_token", session.token);
         BranchStorage.setItem(ADMIN_USER_CACHE_KEY, JSON.stringify(session.user));
-        window.AllianceLoginFeedback?.hide();
         applyCurrentUser();
         setLoading(true);
         resolve(true);
@@ -10179,7 +10180,7 @@ const App = (() => {
     if (hadCredentialParams) history.replaceState(null, "", `${loginUrl.pathname}${loginUrl.search}${loginUrl.hash}`);
     const pendingScan = new URLSearchParams(location.search).get("scan") || "";
     await waitForAdminLogin();
-    const initialBootstrapTask=loadBootstrap();
+    await loadBootstrap();
     loadInventoryStore();
     
     state.soundEnabled = BranchStorage.getItem("waiter_alarm_enabled") === "1";
@@ -10194,13 +10195,25 @@ const App = (() => {
     startAlarmLoop();
     setLoading(false);
     window.AllianceLoginFeedback?.hide();
-    await initialBootstrapTask;
     void window.MaterialsPanel?.refresh();
     void ensurePresetCategories();
-    const currentSection = state.activeAdminSection || location.hash.replace("#", "") || initialSection;
-    renderAdminShell();
-    renderBusinessForm();
-    showAdminSection(currentSection);
+    // The authorized bootstrap is already applied. Keep the first screen stable;
+    // prepare hidden views from this session's shared data during idle time.
+    const warmToken=state.authToken;
+    const warmSection=(section,render)=>()=>{const panel=document.querySelector('[data-admin-section="'+section+'"]');if(canAccessAdminSection(section)&&state.activeAdminSection!==section&&!panel?.contains(document.activeElement)&&!panel?.querySelector('form[data-dirty=true],[data-draft-dirty]'))render();};
+    window.AlliancePerformance?.prepare([
+      ()=>window.OperationsPanel?.warm(['supplies','customers','kitchen','cash'].filter(section=>canAccessAdminSection(section))),
+      warmSection('costing',()=>window.CostingPanel?.mount()),
+      warmSection('materials',()=>window.MaterialsPanel?.warm()),
+      warmSection('inventory',()=>{renderInventory();window.MaterialsPanel?.warm();}),
+      warmSection('dashboard',()=>{renderAlerts();if(tablesSignature()!==state.tableRenderSignature)renderTables();}),
+      warmSection('accounts',renderAccounts),
+      warmSection('service',()=>{renderServiceTables();renderWaiterTableSelect();}),
+      warmSection('menu',()=>{renderTableManager();renderMenuManager();}),
+      warmSection('movements',renderInventoryMovements),
+      warmSection('income',()=>{initializeIncomeFilters();renderIncomeReport();}),
+      warmSection('tips',renderTips)
+    ],()=>!!state.currentUser&&state.authToken===warmToken);
     renderTableFormQr();
     initRemoteStorage();
     window.setTimeout(warmTableQrs,600);
