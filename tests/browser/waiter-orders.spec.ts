@@ -7,7 +7,7 @@ test('rechazar una comanda conserva su seguimiento sin agregar consumos',async({
 });
 
 test('Inicio detecta pedidos de otro equipo sin descargar toda la sucursal continuamente',async({page})=>{
- const server=await backend(page);await ready(page);await expect.poll(()=>server.counts().revisions).toBeGreaterThanOrEqual(2);const before=server.counts(),target=before.revisions+2;await expect.poll(()=>server.counts().revisions,{timeout:10000}).toBeGreaterThanOrEqual(target);expect(server.counts().snapshots).toBe(before.snapshots);
+ const server=await backend(page);await ready(page);await expect.poll(()=>(server.counts().actions.operations_revision||0)).toBeGreaterThanOrEqual(2);const before=server.counts(),target=(before.actions.operations_revision||0)+2;await expect.poll(()=>(server.counts().actions.operations_revision||0),{timeout:10000}).toBeGreaterThanOrEqual(target);expect(server.counts().snapshots).toBe(before.snapshots);
  server.state.docs.service_requests.push({id:'remote-order',table_id:'table-1',request_type:'order',status:'pending',actor_user_id:'another-waiter',actor_name:'Mesero del otro equipo',created_at:new Date().toISOString(),order:{items:[{productId:product,name:'Producto de prueba',quantity:1,unitPrice:10000,notes:'Sin hielo'}],total:10000,notes:''}});server.state.ordersRevision=(server.state.ordersRevision||0)+1;await expect(page.locator('#alertsPanel')).toContainText('Mesero del otro equipo',{timeout:6000});expect(server.counts().snapshots).toBeGreaterThan(before.snapshots);
 });
 

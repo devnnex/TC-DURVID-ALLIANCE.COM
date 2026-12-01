@@ -8,6 +8,7 @@ CREATE OR REPLACE PACKAGE alliance_operations AUTHID DEFINER AS
   FUNCTION cash_expected(b VARCHAR2,l VARCHAR2,s JSON_OBJECT_T) RETURN NUMBER;
   PROCEDURE cash_entry(u VARCHAR2,b VARCHAR2,l VARCHAR2,i VARCHAR2,amount NUMBER,method VARCHAR2,ref VARCHAR2);
   FUNCTION snapshot(u VARCHAR2,b VARCHAR2,l VARCHAR2) RETURN JSON_OBJECT_T;
+  FUNCTION revision(u VARCHAR2,b VARCHAR2,l VARCHAR2,ctx JSON_OBJECT_T DEFAULT NULL) RETURN JSON_OBJECT_T;
   FUNCTION customer_history(u VARCHAR2,b VARCHAR2,l VARCHAR2,p JSON_OBJECT_T) RETURN JSON_OBJECT_T;
   PROCEDURE guard_versions(b VARCHAR2,l VARCHAR2,p JSON_OBJECT_T);
   FUNCTION device_status(u VARCHAR2,b VARCHAR2,l VARCHAR2,p JSON_OBJECT_T) RETURN JSON_OBJECT_T;
@@ -16,6 +17,16 @@ CREATE OR REPLACE PACKAGE alliance_operations AUTHID DEFINER AS
 END;
 /
 CREATE OR REPLACE PACKAGE BODY alliance_operations AS
+  FUNCTION revision(u VARCHAR2,b VARCHAR2,l VARCHAR2,ctx JSON_OBJECT_T DEFAULT NULL) RETURN JSON_OBJECT_T IS r JSON_OBJECT_T:=JSON_OBJECT_T();c JSON_OBJECT_T:=ctx;grants_value VARCHAR2(32767);
+  BEGIN
+    IF c IS NULL THEN c:=alliance_security.context_for(u);END IF;
+    grants_value:=c.get_object('permissions').get_array(l).to_string;
+    IF alliance_security.location_owner(u,b,l) THEN grants_value:=grants_value||':chief';END IF;
+    IF alliance_material_ledger.allowed(u,b,l) THEN grants_value:=grants_value||':private-costs';END IF;
+    r.put('revision',alliance_pos_store.report_revision(b,l));r.put('accessRevision',alliance_security.hash_text(grants_value));
+    -- Refresh time-dependent summaries/device presence even without business writes.
+    r.put('refreshWindow',TO_CHAR(SYSTIMESTAMP AT TIME ZONE 'UTC','YYYYMMDDHH24MI'));RETURN r;
+  END;
   FUNCTION customer_history(u VARCHAR2,b VARCHAR2,l VARCHAR2,p JSON_OBJECT_T) RETURN JSON_OBJECT_T IS
     customer_id VARCHAR2(80);search_value VARCHAR2(200);offset_value NUMBER;n NUMBER:=0;old JSON_OBJECT_T;o JSON_OBJECT_T;r JSON_OBJECT_T:=JSON_OBJECT_T();arr JSON_ARRAY_T:=JSON_ARRAY_T();
   BEGIN
@@ -74,6 +85,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_operations AS
   END;
   FUNCTION snapshot(u VARCHAR2,b VARCHAR2,l VARCHAR2) RETURN JSON_OBJECT_T IS r JSON_OBJECT_T:=JSON_OBJECT_T();model JSON_OBJECT_T:=JSON_OBJECT_T();docs JSON_OBJECT_T:=JSON_OBJECT_T();versions JSON_OBJECT_T:=JSON_OBJECT_T();version_rows JSON_OBJECT_T;context_value JSON_OBJECT_T;perms JSON_ARRAY_T;arr JSON_ARRAY_T;o JSON_OBJECT_T;names JSON_ARRAY_T:=JSON_ARRAY_T('["suppliers","purchases","recipes","customers","debts","settlements","cashSessions","cashMovements","tickets","cashReviews","customerPayments","deliveryHolds","productions","preparations","recipeSupplies"]');key_value VARCHAR2(40);order_session VARCHAR2(80);order_table VARCHAR2(80);p VARCHAR2(32767):=',';kitchen_only BOOLEAN;sup BOOLEAN;finance BOOLEAN;stock BOOLEAN;customer_value VARCHAR2(80);visits NUMBER;spent NUMBER;last_visit VARCHAR2(30);history JSON_OBJECT_T;macro_enabled NUMBER;private_costs BOOLEAN;catalog_scope BOOLEAN;sales_text CLOB;cutoff TIMESTAMP WITH TIME ZONE;BEGIN
     SELECT CASE WHEN slug IN('cafeteria','cocteleria') THEN 2 ELSE 1 END INTO macro_enabled FROM locations WHERE business_id=b AND id=l;catalog_scope:=macro_enabled=2;private_costs:=NOT catalog_scope OR alliance_material_ledger.allowed(u,b,l);macro_enabled:=1;context_value:=alliance_security.context_for(u);perms:=context_value.get_object('permissions').get_array(l);IF perms IS NULL THEN alliance_security.fail(403,'FORBIDDEN','Sucursal no disponible.');END IF;FOR i IN 0..perms.get_size-1 LOOP p:=p||perms.get_string(i)||',';END LOOP;
+    r:=revision(u,b,l,context_value);
     kitchen_only:=INSTR(p,',kitchen.write,')>0 AND INSTR(p,',service.write,')=0 AND INSTR(p,',accounts.read,')=0;
     sup:=INSTR(p,',supplies.read,')>0;finance:=INSTR(p,',sales.write,')>0;stock:=INSTR(p,',inventory.read,')>0 OR finance;
     FOR i IN 0..names.get_size-1 LOOP key_value:=names.get_string(i);arr:=JSON_ARRAY_T();

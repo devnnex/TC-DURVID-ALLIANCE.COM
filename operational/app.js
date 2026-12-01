@@ -3487,6 +3487,8 @@ const App = (() => {
   };
 
   const refreshAdminNow = async () => {
+    if(document.hidden)return false;
+    if(!OracleDb.isDemo&&window.AllianceOffline?.refreshShared&&navigator.onLine){await AllianceOffline.refreshShared();void refreshBackgroundReports();return false;}
     if (state.adminSyncBusy) return false;
     state.adminSyncBusy = true;
     try {
@@ -5626,9 +5628,10 @@ const App = (() => {
   };
 
   const refreshBackgroundReports = async ({ force = false } = {}) => {
-    const canCheckIncome = canAccessAdminSection("income");
-    const canCheckMovements = canAccessAdminSection("movements");
-    const canCheckInventory = canAccessAdminSection("inventory");
+    if(document.hidden)return false;
+    const canCheckIncome = ["income","dashboard"].includes(state.activeAdminSection) && canAccessAdminSection("income");
+    const canCheckMovements = state.activeAdminSection === "movements" && canAccessAdminSection("movements");
+    const canCheckInventory = state.activeAdminSection === "inventory" && canAccessAdminSection("inventory");
     const canCheckPurchases = canCheckInventory && Boolean($("#purchaseHistoryDialog")?.open);
     if ((!canCheckIncome && !canCheckMovements && !canCheckInventory) || !state.currentUser || !isAppsScriptConfigured() || !navigator.onLine) return false;
     const now = Date.now();
@@ -5667,16 +5670,17 @@ const App = (() => {
   };
 
   // The durable local snapshot is committed before this event. Keep all views on that same state.
-  let liveSnapshotTimer=null,liveSnapshot=null,liveInventorySignature='',liveMovementSignature='',liveSalesSignature='',liveAccountSignature='',liveCatalogSignature='',liveViewUser='';
+  let liveSnapshotTimer=null,liveSnapshot=null,liveInventorySignature='',liveMovementSignature='',liveSalesSignature='',liveAccountSignature='',liveCatalogSignature='',liveAttentionSignature='',liveViewUser='';
   document.addEventListener('alliance-operations-updated',event=>{
     if(state.page!=='admin'||!state.currentUser||!event.detail?.docs)return;
-    if(liveViewUser!==state.currentUser.id){liveViewUser=state.currentUser.id;liveInventorySignature=liveMovementSignature=liveSalesSignature=liveAccountSignature=liveCatalogSignature='';}
+    if(liveViewUser!==state.currentUser.id){liveViewUser=state.currentUser.id;liveInventorySignature=liveMovementSignature=liveSalesSignature=liveAccountSignature=liveCatalogSignature=liveAttentionSignature='';}
     liveSnapshot={...event.detail,viewUser:state.currentUser.id};if(liveSnapshotTimer!==null)return;
     liveSnapshotTimer=window.setTimeout(()=>{
       liveSnapshotTimer=null;const data=liveSnapshot;liveSnapshot=null;if(!state.currentUser||!data||data.viewUser!==state.currentUser.id)return;
-      if(window.GcobarfCalendar&&Array.isArray(data.docs.table_sessions)){
+      const attentionSignature=JSON.stringify([data.docs.table_sessions,data.docs.session_items,data.docs.service_requests]);
+      if(attentionSignature!==liveAttentionSignature){liveAttentionSignature=attentionSignature;
         const remote=data.docs.table_sessions.filter(s=>s.status==='open').map(s=>({...s,session_items:data.docs.session_items.filter(i=>i.session_id===s.id),restaurant_tables:data.docs.restaurant_tables.find(t=>t.id===s.table_id)||null}));
-        state.sessions=mergeOptimisticSessions(remote);renderAdminShell();
+        state.sessions=mergeOptimisticSessions(remote);state.requests=mergeOptimisticRequests(data.docs.service_requests.filter(r=>['pending','acknowledged'].includes(r.status)));renderAdminLive();
       }
       let catalogChanged=false;
       if(Array.isArray(data.docs.menu_items)&&Array.isArray(data.docs.menu_categories)){

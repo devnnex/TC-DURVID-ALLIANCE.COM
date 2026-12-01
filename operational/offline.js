@@ -14,11 +14,12 @@ globalThis.AllianceOffline=(()=>{
   async function record(key){const d=await db();return result(d.transaction('snapshots').objectStore('snapshots').get(key));}
   async function jobs(key,history=false){const d=await db();const all=await result(d.transaction('jobs').objectStore('jobs').index('scope').getAll(key));return all.filter(j=>history||j.status!=='superseded').sort((a,b)=>a.sequence-b.sequence||a.at.localeCompare(b.at)||a.key.localeCompare(b.key));}
   async function commit(row,job){const d=await db(),tx=d.transaction(['snapshots','jobs'],'readwrite'),done=finished(tx);tx.objectStore('snapshots').put(row);if(job)tx.objectStore('jobs').put(job);await done;}
-  const snapshot=state=>{const value=({model:clone(state.operations),units:clone(state.units),docs:clone(state.docs),sales:clone(state.sales),movements:clone(state.movements),movementCursor:clone(state.movementCursor||null),movementRevision:state.movementRevision||'',movementsHistoryPartial:!!state.movementsHistoryPartial,salesHistoryPartial:!!state.salesHistoryPartial,inventory:Object.values(state.stock),at:state.lastSync,docVersions:clone(state.docVersions||{})});if(['cafeteria','cocteleria'].includes(BRANCH_CONFIG.slug)&&!globalThis.AllianceMaterialAccounting?.allowed(identity()?.context,identity()?.location,OracleDb.isDemo?OracleDb.user()?.role:undefined)){for(const row of value.model.ingredients||[])row.unitCost=0;for(const row of value.model.materialMovements||[])row.unitCost=0;value.model.materialLedger=[];value.model.materialHistory=[];value.model.materialCostsVisible=false;}return globalThis.GcoStaff?.restricted()?GcoStaff.redact(value):value;};
+  const snapshot=state=>{const value=({...state.proof,incomeCutoff:state.incomeCutoff,model:clone(state.operations),units:clone(state.units),docs:clone(state.docs),sales:clone(state.sales),movements:clone(state.movements),movementCursor:clone(state.movementCursor||null),movementRevision:state.movementRevision||'',movementsHistoryPartial:!!state.movementsHistoryPartial,salesHistoryPartial:!!state.salesHistoryPartial,inventory:Object.values(state.stock),at:state.lastSync,docVersions:clone(state.docVersions||{})});if(['cafeteria','cocteleria'].includes(BRANCH_CONFIG.slug)&&!globalThis.AllianceMaterialAccounting?.allowed(identity()?.context,identity()?.location,OracleDb.isDemo?OracleDb.user()?.role:undefined)){for(const row of value.model.ingredients||[])row.unitCost=0;for(const row of value.model.materialMovements||[])row.unitCost=0;value.model.materialLedger=[];value.model.materialHistory=[];value.model.materialCostsVisible=false;}return globalThis.GcoStaff?.restricted()?GcoStaff.redact(value):value;};
   function stateFrom(data){if(!data?.docs||!data?.model||!Array.isArray(data.model.recipes)||!Array.isArray(data.units)||!Array.isArray(data.inventory)||!Array.isArray(data.sales))throw new Error('No se completó la descarga de la sucursal. Conservamos los datos existentes.');return {movementsHistoryPartial:!!data.movementsHistoryPartial,salesHistoryPartial:!!data.salesHistoryPartial,incomeCutoff:data.incomeCutoff,docs:clone(data.docs),stock:Object.fromEntries((data.inventory||[]).map(i=>[i.productId,i])),sales:clone(data.sales||[]),movements:clone(data.movements||[]),receipts:{},events:[],operations:clone(data.model),units:clone(data.units),lastSync:data.at,docVersions:clone(data.docVersions||{}),costing:clone(data.costing||null)};}
   function notify(row){if(!row)return;OracleDb.setPreparedProducts?.(row.state.operations.recipes.map(r=>r.productId));document.dispatchEvent(new CustomEvent('alliance-operations-updated',{detail:snapshot(row.state)}));}
-  async function updateStatus(key){const pending=await jobs(key),row=await record(key);currentStatus={pending:pending.length,conflicts:pending.filter(j=>j.status==='review').length,lastSync:row?.state.lastSync||null};drawNotice();document.dispatchEvent(new CustomEvent('alliance-sync-status',{detail:{...currentStatus}}));return currentStatus;}
-  function drawNotice(){if(OracleDb.isDemo||document.body.dataset.page!=='admin')return;if(!OracleDb.user()){document.querySelector('#operationalSyncNotice')?.remove();return;}let banner=document.querySelector('#operationalSyncNotice');if(!banner){banner=document.createElement('div');banner.id='operationalSyncNotice';banner.className='op-sync-notice';banner.setAttribute('role','status');const waiterHeader=document.querySelector('.waiter-topbar');if(waiterHeader)waiterHeader.after(banner);else document.body.append(banner);banner.addEventListener('click',e=>{if(e.target.closest('button'))void review();});}const s=currentStatus;const html=`<span>${s.conflicts?'Hay registros que necesitan revisión':(!navigator.onLine||!serverReachable)?'Trabajando sin conexión':s.pending?'Sincronizando cambios con el servidor':(!s.lastSync||!window.AllianceOfflineAuth?.ready(OracleDb.user()?.id))?'Preparando este equipo para trabajar sin conexión':'Tu trabajo está guardado'}${s.pending?' · '+s.pending+' pendiente'+(s.pending===1?'':'s'):''}</span><button type="button">${s.pending?'Ver pendientes':'Estado'}</button>`;if(banner.innerHTML!==html)banner.innerHTML=html;banner.classList.toggle('needs-review',!!s.conflicts);banner.hidden=!document.body.classList.contains('admin-authenticated')&&!document.body.classList.contains('waiter-authenticated');}
+  let statusSequence=0;
+  async function updateStatus(key){const sequence=++statusSequence,pending=await jobs(key),row=await record(key),active=scope(identity());if(sequence!==statusSequence||active&&active!==key)return currentStatus;const next={pending:pending.length,conflicts:pending.filter(j=>j.status==='review').length,lastSync:row?.state.lastSync||null};if(JSON.stringify(next)!==JSON.stringify(currentStatus)){currentStatus=next;drawNotice();document.dispatchEvent(new CustomEvent('alliance-sync-status',{detail:{...currentStatus}}));}return currentStatus;}
+  function drawNotice(){if(OracleDb.isDemo||document.body.dataset.page!=='admin')return;if(!OracleDb.user()){document.querySelector('#operationalSyncNotice')?.remove();return;}let banner=document.querySelector('#operationalSyncNotice');if(!banner){banner=document.createElement('div');banner.id='operationalSyncNotice';banner.className='op-sync-notice';banner.setAttribute('role','status');const waiterHeader=document.querySelector('.waiter-topbar');if(waiterHeader)waiterHeader.after(banner);else document.body.append(banner);banner.addEventListener('click',e=>{if(e.target.closest('button'))void review();});}const s=currentStatus;const html=`<span>${s.conflicts?'Hay registros que necesitan revisión':OracleDb.sessionPending?.()?'Verificando acceso y actualizando datos':(!navigator.onLine||!serverReachable)?'Trabajando sin conexión':s.pending?'Sincronizando cambios con el servidor':(!s.lastSync||!window.AllianceOfflineAuth?.ready(OracleDb.user()?.id))?'Preparando este equipo para trabajar sin conexión':'Tu trabajo está guardado'}${s.pending?' · '+s.pending+' pendiente'+(s.pending===1?'':'s'):''}</span><button type="button">${s.pending?'Ver pendientes':'Estado'}</button>`;if(banner.innerHTML!==html)banner.innerHTML=html;banner.classList.toggle('needs-review',!!s.conflicts);banner.hidden=!document.body.classList.contains('admin-authenticated')&&!document.body.classList.contains('waiter-authenticated');}
   async function repair(job,command,body,fresh){
     const i=identity(),key=scope(i);if(key!==job.scope)throw new Error('Inicia sesión con la cuenta que creó este registro.');
     const run=async()=>{const oldRow=await record(key),list=await jobs(key);if(!list.some(j=>j.key===job.key))throw new Error('El registro ya fue confirmado. Actualiza su estado.');if(list.some(j=>j.sequence<job.sequence))throw new Error('Confirma los registros anteriores antes de revisar este cambio.');
@@ -78,16 +79,36 @@ globalThis.AllianceOffline=(()=>{
   function recipeExpectations(state,invoice){return Object.fromEntries(invoice.items.filter(l=>l.menu_item_id).map(l=>{const r=state.operations.recipes.find(r=>r.productId===l.menu_item_id);return [l.menu_item_id,r?{recipeId:r.recipeId,lines:clone(r.lines)}:null];}));}
   function normalise(action,payload,state){const p=clone(payload);if(action==='order_accept')p.expectedSessionId=state.docs.table_sessions.find(s=>s.table_id===state.docs.service_requests.find(r=>r.id===p.requestId)?.table_id&&s.status==='open')?.id||state.docs.service_requests.find(r=>r.id===p.requestId)?.currentSessionId||null;if(action==='record_sale')p.expected_recipes=recipeExpectations(state,p.invoice);if(action==='query'&&p.op!=='select'){state.docVersions||={};const versions=state.docVersions[p.table]||{},matches=r=>(p.filters||[]).every(f=>f.op==='in'?f.value.includes(r[f.field]):f.op==='neq'?r[f.field]!==f.value:r[f.field]===f.value);const rows=['insert','upsert'].includes(p.op)?(Array.isArray(p.values)?p.values:[p.values]):(state.docs[p.table]||[]).filter(matches);for(const row of rows)row.id||=uuid();p.expected_versions=Object.fromEntries(rows.map(r=>[r.id,versions[r.id]||0]));}if(action==='upsert_inventory'&&state.stock[p.item.productId])p.item.expectedStockVersion=state.stock[p.item.productId].version;if(action==='query'&&['insert','upsert'].includes(p.op)){for(const row of Array.isArray(p.values)?p.values:[p.values])if(!row.id)row.id=uuid();}return p;}
   const label=(action,p)=>action==='operations_apply'?({materials_season:'Traslado entre macro e insumos aliñados',materials_capacity:'Aumento de capacidad y entrada de ingredientes',materials_link:'Vínculo de receta e insumos',materials_save:'Insumo de la macro',materials_adjust:'Existencias de insumos',materials_delete:'Retiro de insumo',supplier_save:'Proveedor',ingredient_save:'Insumo',purchase_record:'Compra',purchase_update:'Edición de compra',purchase_delete:'Eliminación de compra',purchase_add:'Compra',purchase_pay:'Pago a proveedor',recipe_link:'Receta para vender',ingredient_adjust:'Movimiento de insumos',customer_crm_save:'Cliente CRM',customer_save:'Cliente',debt_add:'Saldo anterior',debt_pay:'Abono de cliente',cash_shift_update:'Actualización del turno y base',cash_open:'Apertura de caja',cash_move:'Movimiento de caja',cash_close:'Cierre de caja',ticket_send:'Comanda',ticket_status:'Preparación de comanda'}[p.command]||'Registro de operación'):action.startsWith('order_')?({order_submit:'Comanda enviada',order_accept:'Comanda aceptada',order_reject:'Comanda rechazada',order_cancel:'Comanda eliminada'}[action]):action==='customer_payment'?'Pago de cartera':action==='record_sale'?'Venta y pago':action.startsWith('costing_')?'Costeo de productos':action==='query'?'Cambio en '+({table_sessions:'cuentas',session_items:'consumos',menu_items:'productos',restaurant_tables:'mesas'}[p.table]||'la sucursal'):'Registro de atención o inventario';
-  const supplementJobs=new Map();
+  const supplementJobs=new Map(),supplementTimers=new Map(),appliedCoreOrders=new Map();let coreRequestOrder=0;
+  function proof(value){return value&&typeof value.revision==='string'&&typeof value.accessRevision==='string'&&typeof value.refreshWindow==='string'?JSON.stringify([value.revision,value.accessRevision,value.refreshWindow]):null;}
+  async function adoptSnapshot(data,key,sequence,order=++coreRequestOrder){
+    if(scope(identity())!==key)return false;const next=stateFrom(data);next.proof=proof(data)?{revision:data.revision,accessRevision:data.accessRevision,refreshWindow:data.refreshWindow}:null;
+    const d=await db(),tx=d.transaction(['snapshots','jobs'],'readwrite'),done=finished(tx),rowRequest=tx.objectStore('snapshots').get(key),jobRequest=tx.objectStore('jobs').index('scope').getAll(key);let row,list,remaining=2,published;
+    function publish(){if(--remaining||scope(identity())!==key||list.some(j=>j.status!=='superseded')||sequence!==undefined&&row?.sequence!==sequence)return;
+      if(order<(appliedCoreOrders.get(key)||0))return;
+      const incoming=Number(/^oracle-(\d+)$/.exec(next.proof?.revision||'')?.[1]),previous=Number(/^oracle-(\d+)$/.exec(row?.state.proof?.revision||'')?.[1]);if(Number.isFinite(incoming)&&Number.isFinite(previous)&&incoming<previous)return;
+      if(row&&proof(next.proof)&&proof(next.proof)===proof(row.state.proof)&&sequence===row.sequence)return;
+      if(row){next.costing=data.costing?{...row.state.costing,...data.costing}:row.state.costing;next.costingProof=row.state.costingProof;next.receipts=Object.fromEntries(Object.entries(row.state.receipts||{}).slice(-2000));if(!Array.isArray(data.movements))for(const field of ['movements','movementsHistoryPartial','movementCursor','movementRevision','movementProof'])next[field]=clone(row.state[field]);}
+      published={scope:key,state:next,sequence:row?.sequence||0,context:clone(identity().context),coreGeneration:uuid()};tx.objectStore('snapshots').put(published);
+    }
+    rowRequest.onsuccess=()=>{row=rowRequest.result;publish();};jobRequest.onsuccess=()=>{list=jobRequest.result;publish();};await done;
+    if(published){appliedCoreOrders.set(key,order);updatedAt=Date.now();notify(published);void updateStatus(key);scheduleSupplements(published);}return !!published;
+  }
+  function scheduleSupplements(row){
+    for(const [action,permission]of [['costing_load','inventory.read'],['get_inventory_movements','movements.read']]){
+      if(!OracleDb.permission(permission)||globalThis.GcoStaff?.restricted())continue;const key=row.scope,timerKey=key+':'+action;clearTimeout(supplementTimers.get(timerKey));
+      supplementTimers.set(timerKey,setTimeout(async()=>{supplementTimers.delete(timerKey);if(scope(identity())!==key||!navigator.onLine)return;const latest=await record(key);if(!latest)return;const field=action==='costing_load'?'costingProof':'movementProof';if(proof(latest.state.proof)&&latest.state[field]===proof(latest.state.proof))return;loadSupplement(key,action,latest.coreGeneration,latest.sequence);},1000));
+    }
+  }
   async function cacheSupplement(key,apply,generation,sequence){
     if(scope(identity())!==key)return;
     const d=await db(),tx=d.transaction(['snapshots','jobs'],'readwrite'),done=finished(tx);
-    const snapshotRequest=tx.objectStore('snapshots').get(key),jobsRequest=tx.objectStore('jobs').index('scope').getAll(key);let row,pending,remaining=2,published=false;
+    const snapshotRequest=tx.objectStore('snapshots').get(key),jobsRequest=tx.objectStore('jobs').index('scope').getAll(key);let row,pending,remaining=2,published=false,changed=false;
     // Queue dependent writes inside IDB request callbacks. WebKit can commit a
     // transaction before an async/await continuation queues its next request.
-    function publish(){if(--remaining)return;if(row&&!pending.some(j=>j.status!=='superseded')&&scope(identity())===key&&(!generation||row.coreGeneration===generation)&&(sequence===undefined||row.sequence===sequence)){apply(row.state);tx.objectStore('snapshots').put(row);published=true;}}
+    function publish(){if(--remaining)return;if(row&&!pending.some(j=>j.status!=='superseded')&&scope(identity())===key&&(!generation||row.coreGeneration===generation)&&(sequence===undefined||row.sequence===sequence)){changed=!!apply(row.state);tx.objectStore('snapshots').put(row);published=true;}}
     snapshotRequest.onsuccess=()=>{row=snapshotRequest.result;publish();};jobsRequest.onsuccess=()=>{pending=jobsRequest.result;publish();};
-    await done;if(published)notify(row);
+    await done;if(published&&changed)notify(row);
   }
   function loadSupplement(key,action,generation,sequence){
     const jobKey=key+':'+action;if(supplementJobs.has(jobKey))return;
@@ -95,10 +116,11 @@ globalThis.AllianceOffline=(()=>{
       const value=await OracleDb.networkPos(action,{});
       await cacheSupplement(key,state=>{
         if(action==='costing_load'){
-          if((value.revision||0)>=(state.costing?.revision||0))state.costing=value;
+          if((value.revision||0)>=(state.costing?.revision||0)){state.costing=value;state.costingProof=proof(value.sharedProof)||proof(state.proof);}
         }else{
-          state.movements=value.movements||[];state.movementsHistoryPartial=!!value.hasMore;
-          state.movementCursor=value.nextCursor||null;state.movementRevision=value.revision||'';
+          const changed=state.movementRevision!==value.revision;state.movements=value.movements||[];state.movementsHistoryPartial=!!value.hasMore;
+          state.movementCursor=value.nextCursor||null;state.movementRevision=value.revision||'';state.movementProof=proof(state.proof);
+          return changed;
         }
       },generation,sequence);
     }catch{/* Optional history and costing never hold back stock or erase local work. */}
@@ -106,38 +128,25 @@ globalThis.AllianceOffline=(()=>{
   }
   async function prime(force=false){
     const i=identity(),key=scope(i);if(!key||!navigator.onLine||OracleDb.isDemo)return;
-    const pending=await jobs(key);if(pending.length){await updateStatus(key);void flush();return;}
-    if(priming)return priming;if(!force&&Date.now()-updatedAt<15000)return;updatedAt=Date.now();
-    priming=(async()=>{try{
-      const data=await OracleDb.networkPos('operations_snapshot',{},undefined,{fresh:force});if(scope(identity())!==key)return;
-      const prior=await record(key),state=stateFrom(data),generation=uuid();
-      if(prior?.state.costing)state.costing=prior.state.costing;
-      if(!Array.isArray(data.movements)&&prior?.state)for(const field of ['movements','movementsHistoryPartial','movementCursor','movementRevision'])state[field]=clone(prior.state[field]);
-      state.receipts=Object.fromEntries(Object.entries(prior?.state.receipts||{}).slice(-2000));
-      // Publish the shared catalog and raw stock as soon as their snapshot arrives.
-      const d=await db(),tx=d.transaction(['snapshots','jobs'],'readwrite'),done=finished(tx);
-      const request=tx.objectStore('jobs').index('scope').getAll(key);let published=false,row;
-      request.onsuccess=()=>{if(scope(identity())===key&&!request.result.some(job=>job.status!=='superseded')){row={scope:key,state,sequence:prior?.sequence||0,context:clone(i.context),coreGeneration:generation};tx.objectStore('snapshots').put(row);published=true;}};
-      await done;if(published){notify(row);void navigator.storage?.persist?.().catch(()=>{});}await updateStatus(key);
-      if(published){
-        if(OracleDb.permission('inventory.read')&&!globalThis.GcoStaff?.restricted())loadSupplement(key,'costing_load',generation,prior?.sequence||0);
-        if(OracleDb.permission('movements.read')&&!globalThis.GcoStaff?.restricted())loadSupplement(key,'get_inventory_movements',generation,prior?.sequence||0);
-      }
-    }catch{/* Keep the last confirmed snapshot; an API failure never erases local work. */}
-    finally{priming=undefined;}})();return priming;
+    if((await jobs(key)).length){await updateStatus(key);void flush();return;}
+    if(priming)return priming;if(!force&&Date.now()-updatedAt<15000)return;
+    priming=(async()=>{try{const order=++coreRequestOrder,sequence=(await record(key))?.sequence,data=await OracleDb.networkPos('operations_snapshot');await adoptSnapshot(data,key,sequence,order);void navigator.storage?.persist?.().catch(()=>{});}catch{/* Keep confirmed data and durable requests during a connection failure. */}finally{priming=undefined;}})();return priming;
   }
+  let coreTimer;
+  function scheduleCore(key){clearTimeout(coreTimer);coreTimer=setTimeout(()=>{if(scope(identity())===key&&navigator.onLine)void prime(true);},500);}
   const connectionError=e=>!navigator.onLine||e instanceof TypeError||e instanceof SyntaxError||['AbortError','TimeoutError'].includes(e?.name)||/fetch|network|timeout|abort/i.test(e?.message||'');
+  function compactReceipt(action,value){if(action==='operations_apply')return {ok:true};const copy=clone(value);if(copy&&!Array.isArray(copy)&&copy.items){delete copy.items;copy._inventory=true;}return copy;}
   // Persist the request before sending it, but let Oracle validate online work.
   // A stale offline model must never prevent a valid shared transaction.
   async function sendOnline(action,payload,operationId,network,key,i){
     const run=async()=>{
       if(scope(identity())!==key)throw new Error('La sesión cambió.');
       if((await jobs(key)).length)throw Object.assign(new Error('Hay cambios sin confirmar. Revisa Estado de sincronización antes de registrar otro cambio.'),{status:409});
-      const latest=await record(key),id=operationId||uuid(),fingerprint=JSON.stringify({action,payload}),receipt=latest.state.receipts[id];if(receipt){if(receipt.fingerprint&&receipt.fingerprint!==fingerprint)throw new Error('Este identificador ya se uso con otros datos.');return action==='operations_apply'?snapshot(latest.state):clone(receipt.value||receipt);}const p=normalise(action,payload,latest.state),at=new Date().toISOString();
+      const latest=await record(key),id=operationId||uuid(),fingerprint=JSON.stringify({action,payload}),receipt=latest.state.receipts[id];if(receipt){if(receipt.fingerprint&&receipt.fingerprint!==fingerprint)throw new Error('Este identificador ya se uso con otros datos.');if(action==='operations_apply')return OracleDb.remote('operations_snapshot');const saved=clone(receipt.value||receipt);if(saved._inventory||saved.items){const current=await OracleDb.remote('operations_snapshot');delete saved._inventory;saved.items=current.inventory;}return saved;}const p=normalise(action,payload,latest.state),at=new Date().toISOString();
       const job={key:key+':'+id,scope:key,id,sequence:(latest.sequence||0)+1,action,payload:p,status:'pending',at,actorId:i.user.id,label:label(action,p),attempts:1};
       await commit({...latest,sequence:job.sequence},job);await updateStatus(key);
-      let value;
-      try{value=await network(p,id,{device_id:device(),client_created_at:at});}
+      let value,confirmed;const order=++coreRequestOrder;
+      try{const reply=await network(p,id,{device_id:device(),client_created_at:at,responseEnvelope:true});value=reply.value;confirmed=reply.sharedSnapshot||(value?.docs&&value?.model?value:null);}
       catch(e){
         if(connectionError(e)){
           // The server may have committed before the connection broke. Reuse
@@ -149,23 +158,27 @@ globalThis.AllianceOffline=(()=>{
         const d=await db(),tx=d.transaction('jobs','readwrite'),done=finished(tx);tx.objectStore('jobs').delete(job.key);await done;await updateStatus(key);throw e;
       }
       const d=await db(),tx=d.transaction(['snapshots','jobs'],'readwrite'),done=finished(tx);
-      const request=tx.objectStore('snapshots').get(key);request.onsuccess=()=>{const row=request.result;if(row){row.state.receipts[id]={value:action==='operations_apply'?{ok:true}:clone(value),fingerprint:JSON.stringify({action,payload})};tx.objectStore('snapshots').put(row);}};
-      tx.objectStore('jobs').delete(job.key);await done;await updateStatus(key);return value;
+      const request=tx.objectStore('snapshots').get(key);request.onsuccess=()=>{const row=request.result;if(row){row.state.receipts[id]={value:compactReceipt(action,value),fingerprint:JSON.stringify({action,payload})};tx.objectStore('snapshots').put(row);}};
+      tx.objectStore('jobs').delete(job.key);await done;await updateStatus(key);if(confirmed)await adoptSnapshot(confirmed,key,job.sequence,order);else scheduleCore(key);return value;
     };
     // Match the lock order used by review/flush across tabs on this device.
     let value;if(navigator.locks)value=await navigator.locks.request('alliance-sync:'+key,()=>navigator.locks.request('alliance-local:'+key,run));else{const pending=tail.then(run);tail=pending.catch(()=>{});value=await pending;}
-    if(!(await jobs(key)).length){if(priming)await priming;await prime(true);}
     return value;
   }
   async function execute(action,payload,operationId,network){const i=identity(),key=scope(i);if(!key)return network();const row=await record(key);if(!row){if(!navigator.onLine)throw new Error('Abre esta sucursal una vez con conexión para preparar el trabajo sin internet.');const value=await network();void prime();return value;}
     const isRead=reads.has(action)||(action==='query'&&payload.op==='select');
-    if(navigator.onLine){await flush();if(scope(identity())!==key)throw new Error('La sesión cambió.');}
     if(isRead&&navigator.onLine){
-      try{const value=await network();if(action==='costing_load')await cacheSupplement(key,state=>{if((value.revision||0)>=(state.costing?.revision||0))state.costing=clone(value);});return value;}
+      try{
+        let readVersion='';if(['operations_snapshot','costing_load'].includes(action)&&proof(row.state.proof)&&!(await jobs(key)).length){const stamp=await OracleDb.networkPos('operations_revision');readVersion=proof(stamp)||'';const current=await record(key);if(scope(identity())!==key)throw new Error('La sesión cambió.');if(action==='operations_snapshot'&&readVersion&&readVersion===proof(current?.state.proof))return snapshot(current.state);if(action==='costing_load'&&readVersion&&readVersion===current?.state.costingProof)return clone(current.state.costing);}
+        const order=++coreRequestOrder,sequence=(await record(key))?.sequence,value=await network(payload,operationId,{readVersion});
+        if(action==='operations_snapshot')await adoptSnapshot(value,key,sequence,order);
+        if(action==='costing_load')await cacheSupplement(key,state=>{if((value.revision||0)>=(state.costing?.revision||0)){state.costing=clone(value);state.costingProof=proof(value.sharedProof)||proof(state.proof);}});
+        return value;
+      }
       catch(e){if(!connectionError(e))throw e;}
     }
     if(reads.has(action)||(action==='query'&&payload.op==='select')){return clone(reduce((await record(key)).state,action,payload,i.user));}
-    if(navigator.onLine&&!isRead&&!(await jobs(key)).length)await prime(true);
+    if(navigator.onLine&&!isRead&&(await jobs(key)).length){await flush();if(scope(identity())!==key)throw new Error('La sesión cambió.');}
     if(navigator.onLine&&!isRead&&serverReachable){checkPermission(action,payload);return sendOnline(action,payload,operationId,network,key,i);}
     checkPermission(action,payload);if(action==='query'&&payload.table==='table_sessions'&&payload.op!=='select'&&['delivery_date','delivery_time','customer_id'].some(k=>Object.hasOwn(payload.values||{},k))&&!OracleDb.permission('customers.read'))throw Error('Necesitas permiso para consultar clientes.');const run=async()=>{const latest=await record(key),id=operationId||uuid(),fingerprint=JSON.stringify({action,payload}),receipt=latest.state.receipts[id];if(receipt){if(receipt.fingerprint&&receipt.fingerprint!==fingerprint)throw new Error('Este identificador ya se us? con otros datos.');if(action==='operations_apply')return snapshot(latest.state);const value=clone(receipt.value||receipt);if(value._inventory){delete value._inventory;value.items=AllianceLocalPOS(i.user).inventory(latest.state);}return value;}const p=normalise(action,payload,latest.state);const state=clone(latest.state),value=reduce(state,action,p,i.user);if(action==='query'&&p.op!=='select'){state.docVersions[p.table]||={};for(const [id,version]of Object.entries(p.expected_versions||{})){if(p.op==='delete')delete state.docVersions[p.table][id];else state.docVersions[p.table][id]=version+1;}}const compact=action==='operations_apply'?{ok:true}:clone(value);if(!Array.isArray(compact)&&compact.items){delete compact.items;compact._inventory=true;}state.receipts[id]={value:compact,fingerprint};const sequence=(latest.sequence||0)+1;const job={key:key+':'+id,scope:key,id,sequence,action,payload:p,status:'pending',at:new Date().toISOString(),actorId:i.user.id,label:label(action,p),attempts:0};if(scope(identity())!==key)throw new Error('La sesión cambió. El registro no se guardó.');await commit({...latest,state,sequence},job);notify({...latest,state});await updateStatus(key);void flush();return clone(value);};
     let value;if(navigator.locks)value=await navigator.locks.request('alliance-local:'+key,run);else{const pending=tail.then(run);tail=pending.catch(()=>{});value=await pending;}
@@ -177,30 +190,30 @@ globalThis.AllianceOffline=(()=>{
           let failed=null;const commitTx=d.transaction('jobs','readwrite'),committed=finished(commitTx);for(let index=0;index<acks.length;index++){const ack=acks[index],job=batch[index];if(ack.status===200){commitTx.objectStore('jobs').delete(job.key);processed++;}else{failed=new Error(ack.error?.message||'Revisa el registro pendiente.');failed.status=ack.status;if(ack.status<500){job.status='review';job.error=failed.message;commitTx.objectStore('jobs').put(job);}break;}}await committed;await updateStatus(key);if(failed)break;
         }catch(e){if(scope(identity())!==key||!navigator.onLine||e instanceof TypeError||e.status>=500||/fetch|network|timeout|abort|servicio seguro no est. disponible/i.test(e.message))break;const job=batch[0];job.status='review';job.error=e.message;const d=await db(),tx=d.transaction('jobs','readwrite'),done=finished(tx);tx.objectStore('jobs').put(job);await done;break;}
       }
-      if(scope(identity())!==key)return;await updateStatus(key);if(!(await jobs(key)).length)await prime(processed>0);if(Date.now()-lastPing>20000){lastPing=Date.now();try{await OracleDb.networkPos('operations_device',{id:device(),name:browserStorage.getItem('alliance-device-name')||(/Mobi/i.test(navigator.userAgent)?'Móvil':'Equipo de trabajo'),pending:currentStatus.pending,conflicts:currentStatus.conflicts,appVersion:window.__APP_ASSET_VERSION__||'web'});}catch{}}
+      if(scope(identity())!==key)return;await updateStatus(key);if(processed>0&&!(await jobs(key)).length)await prime(true);if(Date.now()-lastPing>20000){lastPing=Date.now();try{await OracleDb.networkPos('operations_device',{id:device(),name:browserStorage.getItem('alliance-device-name')||(/Mobi/i.test(navigator.userAgent)?'Móvil':'Equipo de trabajo'),pending:currentStatus.pending,conflicts:currentStatus.conflicts,appVersion:window.__APP_ASSET_VERSION__||'web'});}catch{}}
     };flushing=(navigator.locks?navigator.locks.request('alliance-sync:'+key,run):run()).finally(async()=>{flushing=undefined;if(navigator.onLine&&scope(identity())===key){const next=(await jobs(key))[0];if(next?.status==='pending'&&!next.attempts)queueMicrotask(()=>void flush());}});return flushing;}
   async function visit(section){if(navigator.onLine)return false;const i=identity(),key=scope(i);if(!key||!i.user.permissions.includes(section)||Date.now()-(lastSection.get(key+section)||0)<30000)return true;lastSection.set(key+section,Date.now());const run=async()=>{const row=await record(key);if(!row)return;const id=uuid(),sequence=(row.sequence||0)+1;await commit({...row,sequence},{key:key+':'+id,scope:key,id,sequence,action:'section_visit',payload:{section},status:'pending',at:new Date().toISOString(),actorId:i.user.id,label:'Consulta de una sección',attempts:0});await updateStatus(key);};if(navigator.locks)await navigator.locks.request('alliance-local:'+key,run);else await run();return true;}
   function canHandle(action,payload){return document.body.dataset.page==='admin'&&!OracleDb.isDemo&&(reads.has(action)||writes.has(action));}
   async function confirm(){
-    if(!navigator.onLine||OracleDb.isDemo)return {...currentStatus};let timer;
+    if(!navigator.onLine||OracleDb.isDemo)return {...currentStatus};const key=scope(identity());if(!key||!(await jobs(key)).length)return {...currentStatus};let timer;
     try{await Promise.race([flush(),new Promise(resolve=>{timer=setTimeout(resolve,3000);})]);}finally{clearTimeout(timer);}
     if(currentStatus.conflicts)throw new Error('El servidor requiere revisar un cambio pendiente. Tus datos se conservan en Estado de sincronización.');
     return {...currentStatus};
   }
   async function operationState(id){const key=scope(identity());if(!key)return {state:'missing'};const list=await jobs(key),job=list.find(j=>j.id===id);if(job)return {state:job.status==='review'?'review':'pending',error:job.error||''};const row=await record(key);return {state:row?.state.receipts?.[id]?'confirmed':'missing'};}
-  let checkingShared=false,sharedKey='',sharedRevision;
+  let checkingShared=false,sharedKey='',sharedRevision,lastSharedCheck=0;
   async function pollShared(){
-    const key=scope(identity());if(checkingShared||!key||!navigator.onLine||document.hidden||OracleDb.isDemo||document.body.dataset.page!=='admin')return;
-    checkingShared=true;
-    try{const value=await OracleDb.networkPos('operations_revision',{},undefined,{fresh:true});if(scope(identity())!==key||typeof value?.revision!=='string')return;
-      if(sharedKey!==key||sharedRevision!==value.revision){sharedKey=key;sharedRevision=value.revision;
+    const key=scope(identity());if(checkingShared||!key||!navigator.onLine||document.hidden||OracleDb.isDemo||document.body.dataset.page!=='admin'||key===sharedKey&&Date.now()-lastSharedCheck<1500)return;
+    checkingShared=true;lastSharedCheck=Date.now();
+    try{const value=await OracleDb.networkPos('operations_revision');if(scope(identity())!==key||typeof value?.revision!=='string')return;const token=proof(value)||value.revision;
+      if(sharedKey!==key||sharedRevision!==token){sharedKey=key;sharedRevision=token;
         if((await jobs(key)).length){const data=await OracleDb.networkPos('operations_snapshot',{},undefined,{fresh:true});if(scope(identity())!==key)return;document.dispatchEvent(new CustomEvent('alliance-operations-updated',{detail:data}));}
-        else{if(priming)await priming;await prime(true);}
+        else{const row=await record(key);if(!proof(value)||proof(value)!==proof(row?.state.proof)){if(priming)await priming;await prime(true);}}
         document.dispatchEvent(new CustomEvent('alliance-shared-changed',{detail:{revision:value.revision}}));
       }
     }catch{/* The durable offline snapshot and pending requests remain intact. */}finally{checkingShared=false;}
   }
   window.addEventListener('alliance-session-verified',()=>{sharedKey='';sharedRevision=undefined;void pollShared();});window.addEventListener('focus',()=>void pollShared());window.addEventListener('online',()=>void pollShared());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pollShared();});setInterval(()=>void pollShared(),2000);
   window.addEventListener('online',()=>{drawNotice();void flush();});window.addEventListener('offline',drawNotice);document.addEventListener('visibilitychange',()=>{if(!document.hidden){drawNotice();void flush();}});setInterval(()=>{drawNotice();if(navigator.onLine)void flush();},5000);
-  return {authenticationPrepared:drawNotice,connection:available=>{serverReachable=available;drawNotice();},authStore,canHandle,execute,prime,flush,confirm,operationState,restoreContext,bootstrapFor,status:()=>({...currentStatus}),snapshot,reduce,prepareOperation,visit};
+  return {acceptConfirmed:async data=>{const key=scope(identity());if(key)await adoptSnapshot(data,key,(await record(key))?.sequence);},refreshShared:pollShared,authenticationPrepared:drawNotice,connection:available=>{serverReachable=available;drawNotice();},authStore,canHandle,execute,prime,flush,confirm,operationState,restoreContext,bootstrapFor,status:()=>({...currentStatus}),snapshot,reduce,prepareOperation,visit};
 })();

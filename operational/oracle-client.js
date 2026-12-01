@@ -83,6 +83,16 @@ window.OracleDb = (() => {
     if(pendingOnlineLogin){const credentials=pendingOnlineLogin,generation=authGeneration;const data=await AllianceAuthProof.login((path,body)=>{if(generation!==authGeneration)throw Object.assign(new Error('La sesión se cerró.'),{status:401});return request(path,body,false);},credentials,branch);if(generation!==authGeneration){void revoke(data.access_token,data.refresh_token);throw Object.assign(new Error('La sesión se cerró.'),{status:401});}pendingOnlineLogin=undefined;return apply(data);}
     if(!sessionStorage.getItem(refreshKey)&&window.AllianceOffline){const saved=await AllianceOffline.restoreContext(true);if(saved?.refresh_token)sessionStorage.setItem(refreshKey,saved.refresh_token);}
     if(!sessionStorage.getItem(refreshKey))throw new Error('Inicia sesión para continuar.');
+    if(allowOffline&&!context&&navigator.onLine&&window.AllianceOffline){
+      const generation=authGeneration,saved=await AllianceOffline.restoreContext();
+      if(saved&&generation===authGeneration&&!context&&!access){
+        cachedSession=true;context=saved.context;initialBootstrap=saved.bootstrap;preparedProducts=new Set(saved.bootstrap.preparedProductIds||[]);
+        // Display the encrypted, previously authenticated workspace immediately.
+        // Every protected network request still waits for server verification.
+        void renew(false).catch(async error=>{if(generation===authGeneration&&[401,403].includes(error.status)){await window.AllianceOfflineAuth?.logout(context);cachedSession=false;context=undefined;sessionStorage.removeItem(refreshKey);browserStorage.removeItem('tc-alliance-session-view-v1');location.reload();}});
+        return user();
+      }
+    }
     if (!renewal) {
       const generation=authGeneration;
       const pending=request('/auth/refresh', {}, false).then(data=>{if(generation!==authGeneration){void revoke(data.access_token,data.refresh_token);throw Object.assign(new Error('La sesión se cerró.'),{status:401});}return apply(data);}).catch(async error=>{if(allowOffline&&generation===authGeneration&&!error.status){const saved=await window.AllianceOffline?.restoreContext();if(saved){cachedSession=true;context=saved.context;initialBootstrap=saved.bootstrap;preparedProducts=new Set(saved.bootstrap.preparedProductIds||[]);return user();}}throw error;}).finally(()=>{if(renewal===pending)renewal=undefined;});
@@ -108,11 +118,11 @@ window.OracleDb = (() => {
     if (!access&&!(cachedSession&&context&&!skipLocal)) await renew(!skipLocal);
     if(!checkIdle())throw Object.assign(new Error('La sesión se cerró tras 14 minutos de inactividad.'),{status:401});
     if(!isPublic&&!skipLocal&&window.AllianceOffline?.canHandle(action,payload))return AllianceOffline.execute(action,payload,operationId,(p=payload,id=operationId,extra={})=>pos(action,p,id,true,{...metadata,...extra}));
-    const {fresh=false,...requestMetadata}=metadata;
+    const {fresh=false,readVersion='',responseEnvelope=false,...requestMetadata}=metadata;
     const body = {action, payload,...requestMetadata}; if(operationId) body.operation_id = operationId;
     const isRead=['operations_revision','sales_gate_status','gcobarf_work_load','ingredient_transfer_feed','stock_alert_feed','tips_snapshot','tips_source','customer_history','orders_revision','getAdminSnapshot','get_inventory','get_income_report','get_inventory_movements','costing_load','costing_product_load','operations_snapshot','operations_device','getEvents','status','remote_bootstrap','listChatMessages'].includes(action)||(action==='query'&&payload.op==='select');
-    if(!isRead){writeGeneration++;readRequests.clear();try{return (await request('/pos',body)).value;}finally{writeGeneration++;readRequests.clear();}}
-    const key=locationId()+':'+writeGeneration+':'+JSON.stringify(body);let entry=readRequests.get(key);
+    if(!isRead){writeGeneration++;readRequests.clear();try{const reply=await request('/pos',body);if(responseEnvelope)return reply;const confirmed=reply.sharedSnapshot||(reply.value?.docs&&reply.value?.model?reply.value:null);if(confirmed)await window.AllianceOffline?.acceptConfirmed(confirmed);return reply.value;}finally{writeGeneration++;readRequests.clear();}}
+    const key=locationId()+':'+writeGeneration+':'+readVersion+':'+JSON.stringify(body);let entry=readRequests.get(key);
     if(fresh||!entry){entry={at:Date.now(),promise:request('/pos',body).then(r=>r.value)};readRequests.set(key,entry);const release=()=>{if(readRequests.get(key)===entry)readRequests.delete(key);};entry.promise.then(release,release);if(readRequests.size>80)readRequests.delete(readRequests.keys().next().value);}
     return structuredClone(await entry.promise);
   }
@@ -190,7 +200,7 @@ window.OracleDb = (() => {
     if(!access)await renew(false);
     return request('/assistant/chat',payload);
   }
-  return {assistantChat,adminRequest,networkBatch,identity:()=>({context,user:user(),location:locationId(),endpoint:base}),networkPos:(a,p={},id,metadata={})=>pos(a,p,id,true,metadata),networkVisit:(section,metadata={})=>request('/activity/visit',{section,...metadata}),isPrepared:id=>preparedProducts.has(id),setPreparedProducts:ids=>{preparedProducts=new Set(ids);},offlineStatus:()=>window.AllianceOffline?.status(),takeInitialBootstrap:()=>{const data=initialBootstrap;initialBootstrap=undefined;return data;},init:()=>true,from:table=>new Query(table),storage:{from:()=>imageStore},
+  return {sessionPending:()=>cachedSession&&navigator.onLine,assistantChat,adminRequest,networkBatch,identity:()=>({context,user:user(),location:locationId(),endpoint:base}),networkPos:(a,p={},id,metadata={})=>pos(a,p,id,true,metadata),networkVisit:(section,metadata={})=>request('/activity/visit',{section,...metadata}),isPrepared:id=>preparedProducts.has(id),setPreparedProducts:ids=>{preparedProducts=new Set(ids);},offlineStatus:()=>window.AllianceOffline?.status(),takeInitialBootstrap:()=>{const data=initialBootstrap;initialBootstrap=undefined;return data;},init:()=>true,from:table=>new Query(table),storage:{from:()=>imageStore},
     channel,removeChannel:c=>c?.unsubscribe(),setAuthToken:()=>{},setTableAccess:(_id,code)=>{tableCode=code;},local,
     remote:(action,payload={},operationId,metadata={})=>pos(action==='bootstrap'?'remote_bootstrap':action,payload,operationId || (['customer_history','get_inventory','get_inventory_movements','get_income_report','status','bootstrap','costing_load','costing_product_load','operations_snapshot'].includes(action)?undefined:uuid()),false,metadata),
     rpc:(name,payload={})=>result(async()=>{
