@@ -28,7 +28,7 @@ describe('Operación complementaria de la propuesta',()=>{
 
 
 describe('Compra directa de tres datos',()=>{
-  const direct={id:'direct',name:'Cerveza',quantity:30,total:62000};
+  const direct={invoiceNumber:'FV-TEST',id:'direct',name:'Cerveza',quantity:30,total:62000};
   it('calcula cada unidad sin proveedores, insumos, caja ni cambios de existencias',()=>{
     const original=E.empty(),s=apply(original,'purchase_record',direct);
     expect(s.purchases[0]).toMatchObject({...direct,kind:'simple',actorId:'owner',actorName:'Jefe'});

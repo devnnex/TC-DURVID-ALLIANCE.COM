@@ -6,7 +6,7 @@ for(const slug of ['cocteleria','cafeteria','gcobarf','sucursal'])test(slug+': c
   await page.setViewportSize({width:390,height:844});
   await page.locator('.admin-sidebar [href="#supplies"]').click();
   await page.getByRole('button',{name:'Agregar compra',exact:true}).click();
-  const f=page.locator('#operationsDialog form');
+  const f=page.locator('#operationsDialog form');await f.locator('[name=invoiceNumber]').fill('FV-TEST');
   await expect(f.locator('[name=unit]')).toHaveValue('');
   await f.locator('[name=name]').fill('Vasos para llevar');await f.locator('[name=quantity]').fill('2 cajas de 12');await f.locator('[name=total]').fill('24000');
   await expect(f.locator('output')).toContainText('Cantidad como texto');

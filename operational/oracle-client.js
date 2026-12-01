@@ -95,12 +95,12 @@ window.OracleDb = (() => {
     if(!context)return null;
     const p = context?.permissions?.[locationId()] || [];
     const map = {dashboard:'home.read', service:'service.read', accounts:'accounts.read', tips:'sales.read', inventory:'inventory.read', costing:'inventory.read', materials:'inventory.read', movements:'movements.read', income:'sales.read', assistant:'assistant.read', menu:'tables.manage', brand:'brand.manage', users:'administration.manage',supplies:'supplies.read',kitchen:'kitchen.read',customers:'customers.read',cash:'cash.read'};
-    const roles=context.roles?.[locationId()]||[],owner=!!context.is_owner||roles.includes('OWNER')||roles.includes('BOSS')||p.includes('sales.manage');
+    const roles=context.roles?.[locationId()]||[],owner=!!context.is_owner||roles.includes('OWNER')||roles.includes('BOSS')||(branch!=='gcobarf'&&p.includes('sales.manage'));
     return {id:context.user.id, full_name:context.user.name, username:context.user.username,last_login_at:context.user.last_login_at,
       role:owner?'boss':roles.includes('WORKER')?'worker':roles.includes('ADMIN')||p.includes('administration.manage')?'admin':p.includes('kitchen.write')&&!p.includes('service.write')?'kitchen':p.some(c=>['sales.write','inventory.read','movements.read','brand.manage','products.write','sales.read'].includes(c))?'admin':'waiter', is_active:true, business_slug:context.user.business_slug,
       permissions:Object.keys(map).filter(k=>k==='users'||p.includes(map[k]))};
   }
-  const permission = code => (context?.permissions?.[locationId()]||[]).includes(code);
+  const permission = code => !(window.GcoStaff?.restricted()&&['inventory.write','products.write'].includes(code))&&(context?.permissions?.[locationId()]||[]).includes(code);
   async function pos(action, payload = {}, operationId, skipLocal=false,metadata={}) {
     const isPublic = document.body.dataset.page !== 'admin';
     if (isPublic) return (await request('/pos/public', {action,payload,business_slug:context?.user?.business_slug || new URLSearchParams(location.search).get('business') || 'tc-alliance',branch_slug:branch,table_code:payload.table_access_code || tableCode})).value;
@@ -109,7 +109,7 @@ window.OracleDb = (() => {
     if(!isPublic&&!skipLocal&&window.AllianceOffline?.canHandle(action,payload))return AllianceOffline.execute(action,payload,operationId,()=>pos(action,payload,operationId,true,metadata));
     const {fresh=false,...requestMetadata}=metadata;
     const body = {action, payload,...requestMetadata}; if(operationId) body.operation_id = operationId;
-    const isRead=['ingredient_transfer_feed','stock_alert_feed','tips_snapshot','tips_source','customer_history','orders_revision','getAdminSnapshot','get_inventory','get_income_report','get_inventory_movements','costing_load','costing_product_load','operations_snapshot','operations_device','getEvents','status','remote_bootstrap','listChatMessages'].includes(action)||(action==='query'&&payload.op==='select');
+    const isRead=['gcobarf_work_load','ingredient_transfer_feed','stock_alert_feed','tips_snapshot','tips_source','customer_history','orders_revision','getAdminSnapshot','get_inventory','get_income_report','get_inventory_movements','costing_load','costing_product_load','operations_snapshot','operations_device','getEvents','status','remote_bootstrap','listChatMessages'].includes(action)||(action==='query'&&payload.op==='select');
     if(!isRead){writeGeneration++;readRequests.clear();try{return (await request('/pos',body)).value;}finally{writeGeneration++;readRequests.clear();}}
     const key=locationId()+':'+writeGeneration+':'+JSON.stringify(body);let entry=readRequests.get(key);
     if(fresh||!entry){entry={at:Date.now(),promise:request('/pos',body).then(r=>r.value)};readRequests.set(key,entry);const release=()=>{if(readRequests.get(key)===entry)readRequests.delete(key);};entry.promise.then(release,release);if(readRequests.size>80)readRequests.delete(readRequests.keys().next().value);}

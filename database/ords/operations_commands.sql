@@ -94,7 +94,8 @@ ELSIF command_value='ingredient_adjust' THEN
   alliance_security.keys_only(body,'ingredientId,quantity,kind,reason,totalCost');id_value:=alliance_security.text_value(body,'ingredientId',80);q:=alliance_operations.numeric_value(body,'quantity',0.00000001);name_value:=alliance_security.text_value(body,'reason',160);IF body.get_string('kind') NOT IN('waste','in','out') THEN alliance_security.fail(400,'INVALID_INPUT','Ajuste no disponible.');END IF;
   entry_before:=alliance_operations.raw_item(b,l,id_value);IF body.get_string('kind')='in' THEN ing:=alliance_operations.raw_item(b,l,id_value);cost_value:=(GREATEST(ing.get_number('quantity'),0)*ing.get_number('unitCost')+alliance_operations.numeric_value(body,'totalCost'))/(GREATEST(ing.get_number('quantity'),0)+q);IF cost_value>9999999999999999 THEN alliance_security.fail(400,'INVALID_INPUT','El valor por unidad es demasiado alto.');END IF;UPDATE alliance_raw_stock SET unit_cost=cost_value WHERE business_id=b AND location_id=l AND id=id_value;END IF;alliance_operations.raw_move(u,b,l,job,id_value,CASE WHEN body.get_string('kind')='in' THEN q ELSE -q END,body.get_string('kind'),SUBSTR(name_value,1,80));IF body.get_string('kind') IN('in','out') THEN alliance_material_ledger.annotate(u,b,l,job,'materials_adjust',body,entry_before);END IF;summary_value:='Registro un ajuste de insumos: '||name_value;
 ELSIF command_value IN('purchase_record','purchase_update','purchase_delete') THEN
-  IF command_value='purchase_delete' THEN alliance_security.keys_only(body,'id,revision');ELSE alliance_security.keys_only(body,'id,revision,name,quantity,quantityText,unit,total,ingredientId');END IF;
+  IF command_value<>'purchase_record' AND alliance_gcobarf_access.restricted(u,b,l) THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar o eliminar compras de GCOBARF.');END IF;
+  IF command_value='purchase_delete' THEN alliance_security.keys_only(body,'id,revision');ELSE alliance_security.keys_only(body,'id,revision,name,quantity,quantityText,unit,total,ingredientId,invoiceNumber');END IF;
   id_value:=alliance_security.text_value(body,'id',80);old:=alliance_operations.get_row(b,l,'purchases',id_value);
   IF command_value='purchase_record' THEN
     IF old IS NOT NULL THEN alliance_security.fail(409,'DUPLICATE_OPERATION','Esta compra ya existe.');END IF;
@@ -110,6 +111,8 @@ ELSIF command_value IN('purchase_record','purchase_update','purchase_delete') TH
   ELSE
     name_value:=alliance_security.text_value(body,'name',160);total_value:=ROUND(alliance_operations.numeric_value(body,'total',0,1000000000000),2);
     o:=JSON_OBJECT_T();o.put('kind','simple');o.put('name',name_value);o.put('total',total_value);
+    IF command_value='purchase_record' OR body.has('invoiceNumber') THEN o.put('invoiceNumber',alliance_security.text_value(body,'invoiceNumber',80));ELSIF old.has('invoiceNumber') THEN o.put('invoiceNumber',old.get_string('invoiceNumber'));END IF;
+    IF old IS NULL THEN o.put('createdAt',at_value);o.put('createdById',u);SELECT full_name INTO label_value FROM users WHERE business_id=b AND id=u;o.put('createdByName',label_value);ELSE o.put('createdAt',NVL(old.get_string('createdAt'),old.get_string('occurredAt')));o.put('createdById',NVL(old.get_string('createdById'),old.get_string('actorId')));o.put('createdByName',NVL(old.get_string('createdByName'),old.get_string('actorName')));END IF;
     IF body.has('quantityText') THEN
       IF body.has('quantity') OR body.has('unit') THEN alliance_security.fail(400,'INVALID_INPUT','Elige cantidad con unidad o texto libre.');END IF;
       o.put('quantityText',alliance_security.text_value(body,'quantityText',160));

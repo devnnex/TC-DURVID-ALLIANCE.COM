@@ -5,15 +5,21 @@ const actor={id:'buyer',full_name:'Compradora',role:'boss'};
 const units=['u','g','kg','ml','l','lb','oz'].map(id=>({id}));
 let n=0;
 const apply=(s:any,command:string,payload:any,who=actor)=>E.apply(s,{id:'job-'+ ++n,command,payload},who,units,'2026-11-14T20:00:00Z');
-const purchase={id:'purchase',name:'Café',quantity:2.5,unit:'kg',total:100000};
+const purchase={invoiceNumber:'FV-TEST',id:'purchase',name:'Café',quantity:2.5,unit:'kg',total:100000};
 describe('Registro de compras independiente del inventario',()=>{
+  it('requiere numero de factura al registrar y conserva la fecha original al editar',()=>{
+    const missing={...purchase};delete (missing as any).invoiceNumber;expect(()=>apply(E.empty(),'purchase_record',missing)).toThrow(/factura/);
+    let s=apply(E.empty(),'purchase_record',purchase);const at=s.purchases[0].createdAt;
+    s=E.apply(s,{id:'later',command:'purchase_update',payload:{...purchase,invoiceNumber:'FV-CORREGIDA',revision:1}},actor,units,'2026-12-01T10:00:00Z');
+    expect(s.purchases[0]).toMatchObject({invoiceNumber:'FV-CORREGIDA',createdAt:at,revision:2});
+  });
   it.each(units.map(u=>u.id))('conserva la cantidad, precisión y unidad %s',unit=>{
     const s=apply(E.empty(),'purchase_record',{...purchase,unit});
     expect(s.purchases[0]).toMatchObject({quantity:2.5,unit,unitPrice:40000,revision:1,createdById:actor.id});
     expect(s.materialMovements).toEqual([]);expect(s.cashMovements).toEqual([]);
   });
   it('guarda texto libre sin inventar cantidades ni costo unitario',()=>{
-    const s=apply(E.empty(),'purchase_record',{id:'text',name:'Vasos',quantityText:'  3 cajas de 12  ',total:18000});
+    const s=apply(E.empty(),'purchase_record',{invoiceNumber:'FV-TEST',id:'text',name:'Vasos',quantityText:'  3 cajas de 12  ',total:18000});
     expect(s.purchases[0].quantityText).toBe('3 cajas de 12');
     expect(s.purchases[0]).not.toHaveProperty('quantity');expect(s.purchases[0]).not.toHaveProperty('unitPrice');
     expect(()=>apply(E.empty(),'purchase_record',{...purchase,quantityText:'2 cajas'})).toThrow();

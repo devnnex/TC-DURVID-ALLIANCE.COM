@@ -24,7 +24,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_catalog AS
     l:=JSON_OBJECT_T();l.put('id',loc.id);l.put('business_id',loc.business_id);l.put('slug',loc.slug);l.put('name',loc.name);l.put('color',loc.color);l.put('active',loc.active=1);
     FOR p IN (SELECT id FROM products WHERE business_id=p_business ORDER BY name) LOOP products_json.append(product_json(p.id,p_business));END LOOP;
     BEGIN alliance_security.require_location(p_user,p_business,p_location,'inventory.read');EXCEPTION WHEN OTHERS THEN IF SQLCODE=-20001 THEN inventory_allowed:=FALSE;ELSE RAISE;END IF;END;
-    IF inventory_allowed THEN FOR i IN (SELECT * FROM ingredients WHERE business_id=p_business ORDER BY name) LOOP entry:=JSON_OBJECT_T();entry.put('id',i.id);entry.put('name',i.name);entry.put('unit_id',i.unit_id);entry.put('cost_minor',TO_CHAR(i.cost_minor,'FM999999999999999999'));ingredients_json.append(entry);END LOOP;END IF;
+    IF inventory_allowed THEN FOR i IN (SELECT * FROM ingredients WHERE business_id=p_business ORDER BY name) LOOP entry:=JSON_OBJECT_T();entry.put('id',i.id);entry.put('name',i.name);entry.put('unit_id',i.unit_id);IF NOT alliance_gcobarf_access.restricted(p_user,p_business,p_location) THEN entry.put('cost_minor',TO_CHAR(i.cost_minor,'FM999999999999999999'));END IF;ingredients_json.append(entry);END LOOP;END IF;
     FOR u IN (SELECT * FROM units_of_measure ORDER BY id) LOOP entry:=JSON_OBJECT_T();entry.put('id',u.id);entry.put('name',u.name);entry.put('dimension',u.dimension);entry.put('factor',TO_CHAR(u.factor,'TM9','NLS_NUMERIC_CHARACTERS=''.,'''));units_json.append(entry);END LOOP;
     r.put('location',l);r.put('products',products_json);r.put('ingredients',ingredients_json);r.put('units',units_json);r.put('cursor',loc.change_cursor);RETURN r;
   END;
@@ -43,6 +43,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_catalog AS
     before_json CLOB;product_value JSON_OBJECT_T;product_clob CLOB;operation_clob CLOB;ack_clob CLOB;n NUMBER;version_value NUMBER:=0;base_value NUMBER;status_value VARCHAR2(24):='SYNCED';category_value VARCHAR2(36);name_value VARCHAR2(160);sku_value VARCHAR2(64);category_name VARCHAR2(80);price_value VARCHAR2(18);kind_value VARCHAR2(12);unit_value VARCHAR2(12);active_value NUMBER;created_value VARCHAR2(40);created_time TIMESTAMP WITH TIME ZONE;dummy VARCHAR2(36);
     FUNCTION ident(k VARCHAR2) RETURN VARCHAR2 IS BEGIN RETURN alliance_security.text_value(p_operation,k,36,'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');END;
   BEGIN
+    IF alliance_gcobarf_access.restricted(p_user,p_business,p_location) THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede modificar productos de GCOBARF.');END IF;
     alliance_security.require_location(p_user,p_business,p_location,'products.write');alliance_security.require_location(p_user,p_business,p_location,'products.read');
     alliance_security.keys_only(p_operation,'operation_id,idempotency_key,device_id,business_id,location_id,entity_type,entity_id,operation_type,payload,base_version,client_created_at');
     operation_value:=ident('operation_id');key_value:=ident('idempotency_key');device_value:=ident('device_id');entity_value:=ident('entity_id');
