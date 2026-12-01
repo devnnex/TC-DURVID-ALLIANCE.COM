@@ -33,7 +33,7 @@ test('seleccionar visibles conserva e informa los seleccionados ocultos por el f
  await fixture(page,'gcobarf');await page.locator('[data-material-card="raw-a"] [data-material-select]').check();
  await page.locator('[data-material-search]').fill('Azúcar');await page.getByRole('button',{name:'Seleccionar visibles',exact:true}).click();
  await expect(page.locator('[data-material-selection-count]')).toContainText('2');await expect(page.locator('[data-material-selection-count]')).toContainText('1 fuera');
- await page.getByRole('button',{name:'Limpiar selección',exact:true}).click();await expect(page.getByRole('button',{name:'Eliminar seleccionados',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'Limpiar selección',exact:true}).click();await expect(page.locator('[data-material-delete-selected]')).toBeHidden();await expect(page.locator('[data-material-delete-selected]')).toBeDisabled();
 });
 
 test('eliminar un aliñado conserva su origen y su vínculo histórico de receta',async({page})=>{
