@@ -93,7 +93,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos AS
     IF action_value='bootstrap' THEN
       initialize(p_business,p_location);r.put('business',alliance_pos_store.document(p_business,p_location,'business_settings','primary'));r.put('tables',alliance_pos_store.list_documents(p_business,p_location,'restaurant_tables'));r.put('categories',alliance_pos_store.list_documents(p_business,p_location,'menu_categories'));r.put('items',alliance_pos_store.list_documents(p_business,p_location,'menu_items'));arr:=JSON_ARRAY_T();FOR x IN(SELECT id FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='op_recipes') LOOP arr.append(x.id);END LOOP;r.put('preparedProductIds',arr);r.put('value',JSON_OBJECT_T(r.to_clob));RETURN r;
     END IF;
-    is_write:=action_value NOT IN('gcobarf_work_load','getAdminSnapshot','query','get_inventory','get_inventory_movements','get_income_report','status','remote_bootstrap','listChatMessages','getClientSnapshot','getEvents','costing_load','costing_product_load','operations_snapshot','operations_device','orders_revision','customer_history','stock_alert_feed','ingredient_transfer_feed','materials_ledger','tips_snapshot','tips_source');
+    is_write:=action_value NOT IN('sales_gate_status','gcobarf_work_load','getAdminSnapshot','query','get_inventory','get_inventory_movements','get_income_report','status','remote_bootstrap','listChatMessages','getClientSnapshot','getEvents','costing_load','costing_product_load','operations_snapshot','operations_device','orders_revision','customer_history','stock_alert_feed','ingredient_transfer_feed','materials_ledger','tips_snapshot','tips_source');
     IF action_value='query' THEN is_write:=payload.get_string('op')<>'select';END IF;
     IF is_write THEN
       grants_hash:=alliance_security.hash_text(q.get_array(p_location).to_string||CASE WHEN alliance_material_ledger.allowed(p_user,p_business,p_location) THEN ':private-costs' ELSE ':standard' END);
@@ -109,7 +109,9 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos AS
         EXCEPTION WHEN NO_DATA_FOUND THEN NULL;END;
       END IF;
     END IF;
-    IF action_value IN('gcobarf_work_load','gcobarf_work_save') THEN r.put('value',alliance_gcobarf_access.work(p_user,p_business,p_location,action_value,payload));
+    IF is_write THEN alliance_sales_gate.guard_sale(p_user,p_business,p_location,action_value,payload);END IF;
+    IF action_value IN('sales_gate_status','sales_gate_close','sales_gate_request','sales_gate_approve') THEN r.put('value',alliance_sales_gate.run_action(p_user,p_business,p_location,action_value,payload));
+    ELSIF action_value IN('gcobarf_work_load','gcobarf_work_save') THEN r.put('value',alliance_gcobarf_access.work(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value IN('tips_snapshot','tips_source','tips_distribute','tips_void') THEN r.put('value',alliance_tips.run_action(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value='materials_ledger' THEN r.put('value',alliance_material_ledger.report(p_user,p_business,p_location,payload));
     ELSIF action_value IN('ingredient_transfer_feed','ingredient_transfer_send','ingredient_transfer_accept','ingredient_transfer_reject') THEN r.put('value',alliance_transfers.run_action(p_user,p_business,p_location,action_value,payload));

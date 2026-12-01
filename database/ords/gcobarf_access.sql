@@ -1,8 +1,16 @@
 CREATE OR REPLACE PACKAGE BODY alliance_gcobarf_access AS
   FUNCTION restricted(u VARCHAR2,b VARCHAR2,l VARCHAR2) RETURN BOOLEAN IS n NUMBER;
   BEGIN SELECT COUNT(*) INTO n FROM locations WHERE business_id=b AND id=l AND slug='gcobarf';RETURN n=1 AND NOT alliance_security.location_owner(u,b,l);END;
-  PROCEDURE guard_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) IS c VARCHAR2(80);t VARCHAR2(80);
+  PROCEDURE guard_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) IS c VARCHAR2(80);t VARCHAR2(80);slug_value VARCHAR2(80);n NUMBER;item JSON_OBJECT_T;items JSON_ARRAY_T;
   BEGIN
+    SELECT slug INTO slug_value FROM locations WHERE business_id=b AND id=l;
+    IF slug_value IN('cafeteria','cocteleria') AND NOT alliance_security.location_owner(u,b,l) THEN
+      IF a='query' AND p.get_string('op') IN('update','delete','upsert') AND p.get_string('table') IN('menu_items','menu_categories') THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar o eliminar productos.');END IF;
+      IF a IN('adjust_inventory','set_inventory_stock','delete_inventory','clear_inventory','clear_inventory_movements','update_inventory_movement_cost') THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar o eliminar existencias.');END IF;
+      IF a IN('upsert_inventory','sync_inventory') THEN IF a='upsert_inventory' THEN items:=JSON_ARRAY_T();items.append(p.get_object('item'));ELSE items:=p.get_array('items');END IF;FOR i IN 0..items.get_size-1 LOOP item:=TREAT(items.get(i) AS JSON_OBJECT_T);t:=item.get_string('productId');SELECT COUNT(*) INTO n FROM alliance_pos_stock WHERE business_id=b AND location_id=l AND product_id=t;IF n>0 THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar un producto existente.');END IF;END LOOP;END IF;
+      IF a='operations_apply' THEN c:=p.get_string('command');IF c IN('purchase_update','purchase_delete','ingredient_save','ingredient_adjust','materials_save','materials_adjust','materials_delete','materials_season','materials_capacity','materials_empty','materials_unit_save','recipe_link') THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar compras e insumos.');END IF;IF c='materials_link' THEN item:=p.get_object('payload');t:=item.get_string('productId');SELECT COUNT(*) INTO n FROM alliance_pos_stock WHERE business_id=b AND location_id=l AND product_id=t;IF n>0 THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede modificar un producto vinculado.');END IF;END IF;END IF;
+      RETURN;
+    END IF;
     IF NOT restricted(u,b,l) THEN RETURN;END IF;
     IF a='operations_apply' THEN c:=p.get_string('command');END IF;
     IF a='query' THEN t:=p.get_string('table');END IF;

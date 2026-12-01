@@ -1,5 +1,8 @@
 name: Avisos inmediatos y recordatorios
 on:
+  push:
+    branches: [main]
+    paths: ['scripts/stock-notification-worker.ts', 'database/ords/sales_gate.sql']
   workflow_dispatch:
   schedule:
     - cron: '*/5 * * * *'

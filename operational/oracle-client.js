@@ -103,13 +103,14 @@ window.OracleDb = (() => {
   const permission = code => !(window.GcoStaff?.restricted()&&['inventory.write','products.write'].includes(code))&&(context?.permissions?.[locationId()]||[]).includes(code);
   async function pos(action, payload = {}, operationId, skipLocal=false,metadata={}) {
     const isPublic = document.body.dataset.page !== 'admin';
+    if(!isPublic)window.AllianceSalesGate?.guard(action,payload);
     if (isPublic) return (await request('/pos/public', {action,payload,business_slug:context?.user?.business_slug || new URLSearchParams(location.search).get('business') || 'tc-alliance',branch_slug:branch,table_code:payload.table_access_code || tableCode})).value;
     if (!access&&!(cachedSession&&context&&!skipLocal)) await renew(!skipLocal);
     if(!checkIdle())throw Object.assign(new Error('La sesión se cerró tras 14 minutos de inactividad.'),{status:401});
     if(!isPublic&&!skipLocal&&window.AllianceOffline?.canHandle(action,payload))return AllianceOffline.execute(action,payload,operationId,()=>pos(action,payload,operationId,true,metadata));
     const {fresh=false,...requestMetadata}=metadata;
     const body = {action, payload,...requestMetadata}; if(operationId) body.operation_id = operationId;
-    const isRead=['gcobarf_work_load','ingredient_transfer_feed','stock_alert_feed','tips_snapshot','tips_source','customer_history','orders_revision','getAdminSnapshot','get_inventory','get_income_report','get_inventory_movements','costing_load','costing_product_load','operations_snapshot','operations_device','getEvents','status','remote_bootstrap','listChatMessages'].includes(action)||(action==='query'&&payload.op==='select');
+    const isRead=['sales_gate_status','gcobarf_work_load','ingredient_transfer_feed','stock_alert_feed','tips_snapshot','tips_source','customer_history','orders_revision','getAdminSnapshot','get_inventory','get_income_report','get_inventory_movements','costing_load','costing_product_load','operations_snapshot','operations_device','getEvents','status','remote_bootstrap','listChatMessages'].includes(action)||(action==='query'&&payload.op==='select');
     if(!isRead){writeGeneration++;readRequests.clear();try{return (await request('/pos',body)).value;}finally{writeGeneration++;readRequests.clear();}}
     const key=locationId()+':'+writeGeneration+':'+JSON.stringify(body);let entry=readRequests.get(key);
     if(fresh||!entry){entry={at:Date.now(),promise:request('/pos',body).then(r=>r.value)};readRequests.set(key,entry);const release=()=>{if(readRequests.get(key)===entry)readRequests.delete(key);};entry.promise.then(release,release);if(readRequests.size>80)readRequests.delete(readRequests.keys().next().value);}

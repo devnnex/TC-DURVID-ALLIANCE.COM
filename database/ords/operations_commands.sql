@@ -50,6 +50,7 @@ IF a='operations_snapshot' THEN RETURN alliance_operations.snapshot(u,b,l);END I
 IF a='customer_history' THEN RETURN alliance_operations.customer_history(u,b,l,p);END IF;
 IF a='operations_device' THEN RETURN alliance_operations.device_status(u,b,l,p);END IF;
 alliance_security.keys_only(p,'id,command,payload');job:=alliance_security.text_value(p,'id',80,'^[a-zA-Z0-9_-]+$');command_value:=alliance_security.text_value(p,'command',40);body:=p.get_object('payload');IF body IS NULL THEN alliance_security.fail(400,'INVALID_INPUT','Operacion incompleta.');END IF;
+IF command_value='materials_unit_save' THEN RETURN alliance_material_units.save(u,b,l,body,job);END IF;
 IF command_value LIKE 'materials_%' THEN RETURN alliance_materials.run_action(u,b,l,command_value,body,job);END IF;
 section_value:=CASE WHEN command_value LIKE 'cash_%' THEN 'cash' WHEN command_value LIKE 'ticket_%' THEN 'kitchen' WHEN command_value LIKE 'customer_%' OR command_value LIKE 'debt_%' THEN 'customers' ELSE 'supplies' END;
 permission_value:=CASE section_value WHEN 'cash' THEN 'cash.write' WHEN 'kitchen' THEN CASE WHEN command_value='ticket_send' OR body.get_string('status')='delivered' THEN 'service.write' ELSE 'kitchen.write' END WHEN 'customers' THEN CASE WHEN command_value='debt_pay' THEN 'sales.write' ELSE 'customers.write' END ELSE CASE WHEN command_value='purchase_pay' THEN 'cash.write' ELSE 'supplies.write' END END;

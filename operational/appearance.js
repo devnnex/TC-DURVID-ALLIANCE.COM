@@ -4,10 +4,12 @@
   const root = document.documentElement;
   const branch = window.BRANCH_CONFIG?.slug;
   if (!branch) return;
-  const key = 'alliance-appearance-v1:' + branch;
+  let key='';const baseKey='alliance-appearance-v2:'+branch+':',lastKey=baseKey+'last-user',legacyKey='alliance-appearance-v1:'+branch;
+  function syncPreference(){let identity,name,last;try{identity=window.OracleDb?.identity?.();last=localStorage.getItem(lastKey);}catch{}const login=document.querySelector('#loginForm [name=username]'),business=identity?.context?.user?.business_slug||window.ALLIANCE_CONFIG?.BUSINESS_SLUG||'tc-alliance';name=identity?.context?.user?.username||(login?.value.trim()?login.value.trim().toLowerCase():null);name=name?business+':'+String(name).trim().toLowerCase():last||'device';const next=baseKey+name;if(next===key)return;key=next;preference=undefined;try{let saved=localStorage.getItem(key);const owner=localStorage.getItem(baseKey+'legacy-owner');if(!saved&&(!owner||owner===name||owner==='device')&&localStorage.getItem(legacyKey)){saved=localStorage.getItem(legacyKey);if(identity?.context?.user||name==='device'){localStorage.setItem(key,saved);localStorage.setItem(baseKey+'legacy-owner',name);}}if(saved==='dark'||saved==='light')preference=saved;if(identity?.context?.user)localStorage.setItem(lastKey,name);}catch{}}
+
   const system = matchMedia('(prefers-color-scheme: dark)');
   let preference, palette = '', ready = false;
-  try { const saved = localStorage.getItem(key); if (saved === 'light' || saved === 'dark') preference = saved; } catch {}
+  syncPreference();
   const luminance = rgb => rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((n, v, i) => n + v * [.2126, .7152, .0722][i], 0);
   function colors() {
     const raw = root.style.getPropertyValue('--accent').trim() || window.BRANCH_CONFIG.color || '#a47a47';
@@ -30,11 +32,12 @@
   }
   function update() {
     colors();
-    const mode = preference || (system.matches ? 'dark' : 'light');
+    syncPreference();const mode=preference||'light';
     root.dataset.appearance = mode;
     root.style.colorScheme = mode;
-    if (!ready) return;
+    if (!ready) return;mountControl();
     document.querySelectorAll('[data-appearance-toggle]').forEach(button => {
+      button.hidden=button.closest('.admin-login-card')?!!window.OracleDb?.user():!window.OracleDb?.user();
       button.setAttribute('aria-pressed', String(mode === 'dark'));
       button.title = mode === 'dark' ? 'Cambiar a modo día' : 'Cambiar a modo noche';
     });
@@ -44,8 +47,8 @@
     window.dispatchEvent(new CustomEvent('alliance-appearance-change', {detail: {mode, branch}}));
   }
   function choose(mode) {
-    preference = mode;
-    try { localStorage.setItem(key, mode); } catch {}
+    syncPreference();preference = mode;
+    try { localStorage.setItem(key, mode);localStorage.setItem(lastKey,key.slice(baseKey.length)); } catch {}
     update();
   }
   update();
@@ -58,7 +61,7 @@
     update();
   });
   function mountControl() {
-    const target = document.querySelector('.waiter-top-actions') || document.querySelector('.operator-box');
+    const targets=[document.querySelector('.waiter-top-actions'),document.querySelector('.operator-box'),document.querySelector('.admin-login-card')].filter(Boolean);for(const target of targets){
     if (target && !target.querySelector('[data-appearance-toggle]')) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'appearance-toggle'; button.dataset.appearanceToggle = '';
@@ -67,7 +70,7 @@
       button.onclick = () => choose(root.dataset.appearance === 'dark' ? 'light' : 'dark');
       if (target.matches('.operator-box')) target.prepend(button); else target.append(button);
     }
-    return target;
+    }return targets[0];
   }
   function mount() {
     if (ready) return;
@@ -78,5 +81,5 @@
     update();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once: true}); else mount();
-  document.addEventListener('alliance-brand-updated', update);
+  document.addEventListener('alliance-brand-updated', update);window.addEventListener('alliance-session-verified',()=>{key='';update();});window.addEventListener('alliance-logout',()=>{key='';update();});document.addEventListener('input',e=>{if(e.target.matches('#loginForm [name=username]')){key='';update();}});
 })();

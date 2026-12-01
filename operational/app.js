@@ -4297,6 +4297,7 @@ const App = (() => {
   };
 
   const renderMenuManager = () => {
+    const protect=()=>{if(['gcobarf','cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)&&!window.AllianceSalesGate?.chief())document.querySelectorAll('[data-edit-item],[data-delete-item],[data-edit-category],[data-delete-category],[data-inventory-edit],[data-inventory-delete],[data-inventory-adjust]').forEach(b=>b.hidden=true);};queueMicrotask(protect);
     renderCategorySelects();
 
     renderConsumptionProductOptions($("#consumptionProductSearch")?.value || "");
@@ -4420,6 +4421,7 @@ const App = (() => {
       <article><span>${icon("trending-up", 19)} Venta potencial</span><strong>${money(summary.saleValue)}</strong><small>${["cafeteria","cocteleria"].includes(window.BRANCH_CONFIG?.slug)?"Por receta; comparten insumos":"Estimado al vender todo"}</small></article>
       <article class="${summary.low || summary.out ? "inventory-alert-metric" : ""}"><span>${icon("triangle-alert", 19)} Alertas</span><strong>${summary.low + summary.out}</strong><small>${summary.out} agotados · ${summary.low} por reponer</small></article>`;
 
+    if(['cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)&&!window.AllianceSalesGate?.chief())queueMicrotask(()=>document.querySelectorAll('[data-inventory-edit],[data-inventory-delete],[data-inventory-adjust]').forEach(b=>b.hidden=true));
     renderInventoryCategoryFilter();
     const query = state.inventorySearch;
     const products = matchingProducts(query, { includeUnavailable: true })

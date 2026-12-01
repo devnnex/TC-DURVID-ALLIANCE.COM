@@ -650,6 +650,15 @@ END;!';
   PROCEDURE sync_processing(u VARCHAR2,b VARCHAR2,l VARCHAR2,old_model JSON_OBJECT_T,new_model JSON_OBJECT_T,revision_value NUMBER);
   PROCEDURE processing_prices(b VARCHAR2,l VARCHAR2,old_model JSON_OBJECT_T,new_model IN OUT JSON_OBJECT_T);
 END;!';
+  EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE alliance_material_units AUTHID DEFINER AS
+ FUNCTION save(u VARCHAR2,b VARCHAR2,l VARCHAR2,p JSON_OBJECT_T,job VARCHAR2) RETURN JSON_OBJECT_T;
+END;!';
+  EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE alliance_sales_gate AUTHID DEFINER AS
+ FUNCTION view_state(u VARCHAR2,b VARCHAR2,l VARCHAR2) RETURN JSON_OBJECT_T;
+ FUNCTION run_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) RETURN JSON_OBJECT_T;
+ PROCEDURE guard_sale(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T);
+ PROCEDURE expire_due;
+END;!';
   EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE alliance_production AUTHID DEFINER AS
   -- metadata_only is used by costing after verifying unchanged physical inputs.
   PROCEDURE post_batch(u VARCHAR2,b VARCHAR2,l VARCHAR2,model JSON_OBJECT_T,recipe_id VARCHAR2,metadata_only BOOLEAN DEFAULT FALSE);
@@ -1469,6 +1478,7 @@ IF a='operations_snapshot' THEN RETURN alliance_operations.snapshot(u,b,l);END I
 IF a='customer_history' THEN RETURN alliance_operations.customer_history(u,b,l,p);END IF;
 IF a='operations_device' THEN RETURN alliance_operations.device_status(u,b,l,p);END IF;
 alliance_security.keys_only(p,'id,command,payload');job:=alliance_security.text_value(p,'id',80,'^[a-zA-Z0-9_-]+$');command_value:=alliance_security.text_value(p,'command',40);body:=p.get_object('payload');IF body IS NULL THEN alliance_security.fail(400,'INVALID_INPUT','Operacion incompleta.');END IF;
+IF command_value='materials_unit_save' THEN RETURN alliance_material_units.save(u,b,l,body,job);END IF;
 IF command_value LIKE 'materials_%' THEN RETURN alliance_materials.run_action(u,b,l,command_value,body,job);END IF;
 section_value:=CASE WHEN command_value LIKE 'cash_%' THEN 'cash' WHEN command_value LIKE 'ticket_%' THEN 'kitchen' WHEN command_value LIKE 'customer_%' OR command_value LIKE 'debt_%' THEN 'customers' ELSE 'supplies' END;
 permission_value:=CASE section_value WHEN 'cash' THEN 'cash.write' WHEN 'kitchen' THEN CASE WHEN command_value='ticket_send' OR body.get_string('status')='delivered' THEN 'service.write' ELSE 'kitchen.write' END WHEN 'customers' THEN CASE WHEN command_value='debt_pay' THEN 'sales.write' ELSE 'customers.write' END ELSE CASE WHEN command_value='purchase_pay' THEN 'cash.write' ELSE 'supplies.write' END END;
@@ -1553,8 +1563,8 @@ ELSIF command_value='purchase_add' THEN
   FOR i IN 0..lines.get_size-1 LOOP row_json:=TREAT(lines.get(i) AS JSON_OBJECT_T);alliance_security.keys_only(row_json,'ingredientId,productId,quantity,unit,total,yieldPercent');IF row_json.get_string('productId') IS NOT NULL THEN
       alliance_security.require_location(u,b,l,'inventory.write');name_value:=row_json.get_string('productId');other:=alliance_pos_store.document(b,l,'menu_items',name_value);IF other IS NULL OR alliance_operations.get_row(b,l,'recipes',name_value) IS NOT NULL OR row_json.get_string('ingredientId') IS NOT NULL THEN alliance_security.fail(400,'INVALID_INPUT','Compra los ingredientes de un producto preparado o elige un producto disponible.');END IF;
       BEGIN SELECT stock,cost_minor,unit_name INTO before_value,cost_value,label_value FROM alliance_pos_stock WHERE business_id=b AND location_id=l AND product_id=name_value;EXCEPTION WHEN NO_DATA_FOUND THEN alliance_security.fail(409,'STOCK_MISSING','Registra el inventario del producto antes de comprarlo.');END;
-      SELECT COUNT(*) INTO n FROM units_of_measure WHERE id=label_value;unit_value:=CASE WHEN n=0 THEN 'u' ELSE label_value END;q:=alliance_operations.numeric_value(row_json,'quantity',0.000001);amount:=ROUND(alliance_operations.numeric_value(row_json,'total'),2);usable:=alliance_operations.convert_quantity(q,row_json.get_string('unit'),unit_value)*alliance_operations.numeric_value(row_json,'yieldPercent',0.000001,100)/100;cost_value:=ROUND((GREATEST(before_value,0)*cost_value+amount*100)/(GREATEST(before_value,0)+usable));UPDATE alliance_pos_stock SET cost_minor=cost_value WHERE business_id=b AND location_id=l AND product_id=name_value;alliance_pos_store.movement(u,b,l,job||':'||TO_CHAR(i),name_value,usable,'ENTRADA_COMPRA',id_value,NULL);row_json.put('name',other.get_string('name'));row_json.put('baseUnit',unit_value);row_json.put('usable',usable);row_json.put('unitPrice',amount/q);out_lines.append(row_json);total_value:=total_value+amount;
-    ELSE ing:=alliance_operations.raw_item(b,l,row_json.get_string('ingredientId'));IF!') || TO_CLOB(q'! ing.get_string('stage')='seasoned' THEN alliance_security.fail(400,'SEASONED_TRANSFER_ONLY','Recibe la compra en la macro y trasládala a Insumos aliñados.');END IF;q:=alliance_operations.numeric_value(row_json,'quantity',0.000001);amount:=ROUND(alliance_operations.numeric_value(row_json,'total'),2);usable:=alliance_operations.convert_quantity(q,row_json.get_string('unit'),ing.get_string('unit'))*alliance_operations.numeric_value(row_json,'yieldPercent',0.000001,100)/100;
+      SELECT COUNT(*) INTO n FROM units_of_measure WHERE id=label_value;unit_value:=CASE WHEN n=0 THEN 'u' ELSE label_value END;q:=alliance_operations.numeric_value(row_json,'quantity',0.000001);amount:=ROUND(alliance_operations.numeric_value(row_json,'total'),2);usable:=alliance_operations.convert_quantity(q,row_json.get_string('unit'),unit_value)*alliance_operations.numeric_value(row_json,'yieldPercent',0.000001,100)/100;cost_value:=ROUND((GREATEST(before_value,0)*cost_value+amount*100)/(GREATEST(before_value,0)+usable));UPDATE alliance_pos_stock SET cost_minor=cost_value WHERE business_id=b AND location_id=l AND product_id=name_value;alliance_pos_store.movement(u,b,l,job||':'||TO_CHAR(i),name_value,usable,'ENTRADA_COMPRA',id_value,NULL);row_json.put('name',other.get_string('name'));row_json.put('baseUnit',unit_value);row_json.put('usable',usable);row_json.put('unitPrice',amount/q);out_lines.append(row_json);total_value:=to!') || TO_CLOB(q'!tal_value+amount;
+    ELSE ing:=alliance_operations.raw_item(b,l,row_json.get_string('ingredientId'));IF ing.get_string('stage')='seasoned' THEN alliance_security.fail(400,'SEASONED_TRANSFER_ONLY','Recibe la compra en la macro y trasládala a Insumos aliñados.');END IF;q:=alliance_operations.numeric_value(row_json,'quantity',0.000001);amount:=ROUND(alliance_operations.numeric_value(row_json,'total'),2);usable:=alliance_operations.convert_quantity(q,row_json.get_string('unit'),ing.get_string('unit'))*alliance_operations.numeric_value(row_json,'yieldPercent',0.000001,100)/100;
     IF usable<0.00000001 THEN alliance_security.fail(400,'INVALID_INPUT','La cantidad aprovechable es demasiado pequeña.');END IF;cost_value:=(ing.get_number('quantity')*ing.get_number('unitCost')+amount)/(GREATEST(ing.get_number('quantity'),0)+usable);IF cost_value>9999999999999999 THEN alliance_security.fail(400,'INVALID_INPUT','El valor por unidad es demasiado alto.');END IF;name_value:=ing.get_string('id');UPDATE alliance_raw_stock SET unit_cost=cost_value WHERE business_id=b AND location_id=l AND id=name_value;alliance_operations.raw_move(u,b,l,job||':'||TO_CHAR(i),name_value,usable,'purchase',id_value);entry_payload:=JSON_OBJECT_T();entry_payload.put('ingredientId',name_value);entry_payload.put('kind','in');entry_payload.put('totalCost',amount);entry_payload.put('reason','Compra de proveedor · '||body.get_string('reference'));alliance_material_ledger.annotate(u,b,l,job||':'||TO_CHAR(i),'materials_adjust',entry_payload,ing);
     row_json.put('name',ing.get_string('name'));row_json.put('baseUnit',ing.get_string('unit'));row_json.put('usable',usable);row_json.put('unitPrice',amount/q);out_lines.append(row_json);total_value:=total_value+amount;END IF;
   END LOOP;other:=alliance_operations.checked(b,l,'suppliers',body.get_string('supplierId'));paid_value:=ROUND(alliance_operations.numeric_value(body,'paid',0,total_value),2);method_value:=body.get_string('method');IF method_value NOT IN('cash','transfer','card','other') OR method_value IS NULL THEN alliance_security.fail(400,'INVALID_PAYMENT','Medio de pago invalido.');END IF;
@@ -2634,19 +2644,22 @@ END;!';
  FUNCTION feed(u VARCHAR2,b VARCHAR2,l VARCHAR2) RETURN JSON_ARRAY_T IS result_value JSON_ARRAY_T:=JSON_ARRAY_T();
  BEGIN
   IF NOT alliance_stock_notifications.is_boss(u,b,l) THEN alliance_security.fail(403,'FORBIDDEN','Estos avisos pertenecen al jefe del negocio.');END IF;
-  FOR x IN(SELECT payload FROM alliance_notice_events WHERE business_id=b AND location_id=l AND created_at>SYSTIMESTAMP-INTERVAL '7' DAY AND (kind<>'ingredient-transfer' OR (JSON_VALUE(payload,'$.recipientId')=u AND JSON_VALUE(payload,'$.status')='pending')) ORDER BY created_at DESC FETCH FIRST 30 ROWS ONLY) LOOP result_value.append(JSON_OBJECT_T(x.payload));END LOOP;RETURN result_value;
+  FOR x IN(SELECT payload FROM alliance_notice_events WHERE business_id=b AND location_id=l AND created_at>SYSTIMESTAMP-INTERVAL '7' DAY AND (kind<>'sales-reopen-request' OR JSON_VALUE(payload,'$.status')='pending') AND (kind<>'ingredient-transfer' OR (JSON_VALUE(payload,'$.recipientId')=u AND JSON_VALUE(payload,'$.status')='pending')) ORDER BY created_at DESC FETCH FIRST 30 ROWS ONLY) LOOP result_value.append(JSON_OBJECT_T(x.payload));END LOOP;RETURN result_value;
  END;
  PROCEDURE dispatch_pending IS
-  cfg alliance_notice_config%ROWTYPE;n NUMBER;request_value UTL_HTTP.req;response_value UTL_HTTP.resp;status_value NUMBER;pending_count NUMBER;body_value VARCHAR2(40):='{"ref":"main"}';
+  cfg alliance_notice_config%ROWTYPE;n NUMBER;request_value UTL_HTTP.req;response_value UTL_HTTP.resp;status_value NUMBER;pending_count NUMBER;body_value VARCHAR2(40):='{"ref":"main"}';chunk_value VARCHAR2(32767);runs_text CLOB;runs_value JSON_ARRAY_T;run_value JSON_OBJECT_T;
  BEGIN
   SELECT COUNT(*) INTO pending_count FROM alliance_notice_scopes d WHERE version>processed_version AND EXISTS(SELECT 1 FROM alliance_push_subscriptions s WHERE s.business_id=d.business_id AND s.location_id=d.location_id AND s.active=1);IF pending_count=0 THEN RETURN;END IF;
   SELECT * INTO cfg FROM alliance_notice_config WHERE id=1 FOR UPDATE NOWAIT;
   IF cfg.enabled<>1 OR cfg.dispatch_token IS NULL OR cfg.next_dispatch>SYSTIMESTAMP THEN ROLLBACK;RETURN;END IF;
   -- A fixed repository/workflow allowlist prevents this private credential from being sent elsewhere.
   IF cfg.dispatch_url<>'https://api.github.com/repos/devnnex/TC-DURVID-ALLIANCE.COM/actions/workflows/stock-notifications.yml/dispatches' THEN ROLLBACK;RETURN;END IF;
+  -- Reuse a warm worker instead of creating a queue of duplicate runners.
+  UTL_HTTP.set_transfer_timeout(5);request_value:=UTL_HTTP.begin_request('https://api.github.com/repos/devnnex/TC-DURVID-ALLIANCE.COM/actions/workflows/stock-notifications.yml/runs?per_page=5','GET','HTTP/1.1');UTL_HTTP.set_header(request_value,'Authorization','Bearer '||cfg.dispatch_token);UTL_HTTP.set_header(request_value,'Accept','application/vnd.github+json');UTL_HTTP.set_header(request_value,'User-Agent','Alliance-Notifications');response_value:=UTL_HTTP.get_response(request_value);
+  IF response_value.status_code=200 THEN DBMS_LOB.CREATETEMPORARY(runs_text,TRUE);BEGIN LOOP UTL_HTTP.read_text(response_value,chunk_value,32767);DBMS_LOB.WRITEAPPEND(runs_text,LENGTH(chunk_value),chunk_value);END LOOP;EXCEPTION WHEN UTL_HTTP.end_of_body THEN NULL;END;UTL_HTTP.end_response(response_value);runs_value:=JSON_OBJECT_T(runs_text).get_array('workflow_runs');DBMS_LOB.FREETEMPORARY(runs_text);FOR i IN 0..runs_value.get_size-1 LOOP run_value:=TREAT(runs_value.get(i) AS JSON_OBJECT_T);IF run_value.get_string('status') IN('queued','in_progress','waiting','pending','requested') THEN UPDATE alliance_notice_config SET next_dispatch=SYSTIMESTAMP+INTERVAL '15' SECOND,last_status=200 WHERE id=1;COMMIT;RETURN;END IF;END LOOP;ELSE UTL_HTTP.end_response(response_value);END IF;
   UTL_HTTP.set_transfer_timeout(8);request_value:=UTL_HTTP.begin_request(cfg.dispatch_url,'POST','HTTP/1.1');UTL_HTTP.set_header(request_value,'Authorization','Bearer '||cfg.dispatch_token);UTL_HTTP.set_header(request_value,'Accept','application/vnd.github+json');UTL_HTTP.set_header(request_value,'X-GitHub-Api-Version','2022-11-28');UTL_HTTP.set_header(request_value,'User-Agent','Alliance-Notifications');UTL_HTTP.set_header(request_value,'Content-Type','application/json');UTL_HTTP.set_header(request_value,'Content-Length',LENGTHB(body_value));UTL_HTTP.write_text(request_value,body_value);response_value:=UTL_HTTP.get_response(request_value);status_value:=response_value.status_code;UTL_HTTP.end_response(response_value);
-  UPDATE alliance_notice_config SET next_dispatch=SYSTIMESTAMP+INTERVAL '60' SECOND,last_status=status_value WHERE id=1;COMMIT;
- EXCEPTION WHEN OTHERS THEN ROLLBACK;UPDATE alliance_notice_config SET next_dispatch=SYSTIMESTAMP+INTERVAL '60' SECOND,last_status=-1 WHERE id=1;COMMIT;
+  UPDATE alliance_notice_config SET next_dispatch=SYSTIMESTAMP+INTERVAL '15' SECOND,last_status=status_value WHERE id=1;COMMIT;
+ EXCEPTION WHEN OTHERS THEN ROLLBACK;UPDATE alliance_notice_config SET next_dispatch=SYSTIMESTAMP+INTERVAL '15' SECOND,last_status=-1 WHERE id=1;COMMIT;
  END;
 END;!';
   EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE alliance_transfers AUTHID DEFINER AS
@@ -2715,11 +2728,103 @@ END;!';
   alliance_security.fail(400,'INVALID_ACTION','Acción de envío no disponible.');RETURN r;
  END;
 END;!';
+  EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE BODY alliance_material_units AS
+ FUNCTION save(u VARCHAR2,b VARCHAR2,l VARCHAR2,p JSON_OBJECT_T,job VARCHAR2) RETURN JSON_OBJECT_T IS
+  raw_id VARCHAR2(80);old_unit VARCHAR2(12);new_unit VARCHAR2(12);dimension_old VARCHAR2(20);dimension_new VARCHAR2(20);multiplier NUMBER;raw JSON_OBJECT_T;ids JSON_OBJECT_T:=JSON_OBJECT_T();cost_ids JSON_OBJECT_T:=JSON_OBJECT_T();wrapper JSON_OBJECT_T;m JSON_OBJECT_T;ingredients JSON_ARRAY_T;recipes JSON_ARRAY_T;r JSON_OBJECT_T;line JSON_OBJECT_T;parts JSON_ARRAY_T;data_value JSON_OBJECT_T;before_value JSON_OBJECT_T;payload JSON_OBJECT_T;item JSON_OBJECT_T;clob_value CLOB;version_value NUMBER;n NUMBER;
+  FUNCTION convert_value(q NUMBER,un VARCHAR2) RETURN NUMBER IS BEGIN RETURN ROUND(alliance_operations.convert_quantity(q,un,old_unit)*multiplier,8);END;
+  FUNCTION rewrite(e JSON_ELEMENT_T) RETURN JSON_ELEMENT_T IS o JSON_OBJECT_T;a JSON_ARRAY_T;keys_value JSON_KEY_LIST;unit_value VARCHAR2(12);k VARCHAR2(100);
+  BEGIN IF e IS NULL THEN RETURN e;END IF;IF e.is_object THEN o:=TREAT(e AS JSON_OBJECT_T);IF o.get_string('ingredientId') IS NOT NULL AND ids.has(o.get_string('ingredientId')) AND o.has('unit') AND o.has('quantity') THEN unit_value:=o.get_string('unit');o.put('quantity',convert_value(o.get_number('quantity'),unit_value));o.put('unit',new_unit);END IF;keys_value:=o.get_keys;FOR i IN 1..keys_value.COUNT LOOP k:=keys_value(i);o.put(k,rewrite(o.get(k)));END LOOP;RETURN o;ELSIF e.is_array THEN a:=TREAT(e AS JSON_ARRAY_T);FOR i IN 0..a.get_size-1 LOOP a.put(i,rewrite(a.get(i)),TRUE);END LOOP;RETURN a;END IF;RETURN e;END;
+ BEGIN
+  IF NOT alliance_security.location_owner(u,b,l) THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar la unidad de los insumos.');END IF;
+  alliance_security.require_location(u,b,l,'inventory.write');alliance_pos_store.lock_scope(b,l);alliance_security.keys_only(p,'id,revision,name,unit,quantity,minStock,totalCost,unitFactor');raw_id:=alliance_security.text_value(p,'id',80);raw:=alliance_operations.raw_item(b,l,raw_id);
+  IF raw.get_boolean('archived') OR raw.get_string('stage')='seasoned' THEN alliance_security.fail(409,'MATERIALS_MISSING','Edita el insumo crudo activo de la macro. Su preparado conserva el mismo vinculo.');END IF;
+  IF raw.get_number('revision')<>alliance_operations.numeric_value(p,'revision') THEN alliance_security.fail(409,'VERSION_CONFLICT','El insumo cambio. Actualiza antes de editar la unidad.');END IF;
+  old_unit:=raw.get_string('unit');new_unit:=alliance_security.text_value(p,'unit',12);SELECT dimension INTO dimension_old FROM units_of_measure WHERE id=old_unit;SELECT dimension INTO dimension_new FROM units_of_measure WHERE id=new_unit;
+  IF dimension_old=dimension_new THEN multiplier:=alliance_operations.convert_quantity(1,old_unit,new_unit);ELSE multiplier:=alliance_operations.numeric_value(p,'unitFactor',0.000000000001,1000000000000);END IF;
+  before_value:=JSON_OBJECT_T(raw.to_clob);ids.put(raw_id,TRUE);FOR x IN(SELECT id FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND source_id=raw_id AND stock_stage='seasoned')LOOP ids.put(x.id,TRUE);END LOOP;
+  IF old_unit<>new_unit THEN
+   FOR x IN(SELECT id FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND (id=raw_id OR source_id=raw_id))LOOP
+    SELECT COUNT(*) INTO n FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND id=x.id AND quantity<>0 AND ROUND(quantity*multiplier,8)=0;IF n>0 THEN alliance_security.fail(400,'UNIT_PRECISION','La nueva unidad no permite representar estas existencias. Elige una unidad mas pequena.');END IF;
+    UPDATE alliance_raw_stock SET quantity=ROUND(quantity*multiplier,8),unit_cost=CASE WHEN ROUND(quantity*multiplier,8)<>0 THEN quantity*unit_cost/ROUND(quantity*multiplier,8) ELSE unit_cost/multiplier END,min_stock=min_stock*multiplier,unit_id=new_unit,version=version+1 WHERE business_id=b AND location_id=l AND id=x.id;
+    UPDATE alliance_raw_movements SET delta=ROUND(delta*multiplier,8),stock_before=ROUND(stock_before*multiplier,8),stock_after=ROUND(stock_after*multiplier,8),unit_cost=unit_cost/multiplier WHERE business_id=b AND location_id=l AND ingredient_id=x.id;
+   END LOOP;
+   FOR x IN(SELECT id,entity,data_json FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity IN('op_recipes','op_productions','op_preparations','op_recipesupplies','op_purchases'))LOOP data_value:=TREAT(rewrite(JSON_OBJECT_T(x.data_json)) AS JSON_OBJECT_T);IF DBMS_LOB.COMPARE(data_value.to_clob,x.data_json)<>0 THEN alliance_pos_store.put_document(b,l,x.entity,x.id,data_value);END IF;END LOOP;
+   FOR x IN(SELECT id,invoice_json FROM alliance_pos_sales WHERE business_id=b AND location_id=l)LOOP data_value:=TREAT(rewrite(JSON_OBJECT_T(x.invoice_json)) AS JSON_OBJECT_T);clob_value:=data_value.to_clob;IF DBMS_LOB.COMPARE(clob_value,x.invoice_json)<>0 THEN UPDATE alliance_pos_sales SET invoice_json=clob_value WHERE business_id=b AND location_id=l AND id=x.id;END IF;END LOOP;
+   wrapper:=alliance_pos_store.document(b,l,'costing','primary');IF wrapper IS NOT NULL THEN
+    m:=wrapper.get_object('model');ingredients:=m.get_array('ingredients');FOR i IN 0..ingredients.get_size-1 LOOP item:=TREAT(ingredients.get(i) AS JSON_OBJECT_T);IF item.get_string('stockId') IS NOT NULL AND ids.has(item.get_string('stockId')) THEN cost_ids.put(item.get_string('id'),TRUE);item.put('quantity',convert_value(item.get_number('quantity'),item.get_string('unit')));item.put('unit',CASE WHEN new_unit='u' THEN 'unit' ELSE new_unit END);ingredients.put(i,item,TRUE);END IF;END LOOP;
+    recipes:=m.get_array('recipes');FOR i IN 0..recipes.get_size-1 LOOP r:=TREAT(recipes.get(i) AS JSON_OBJECT_T);parts:=r.get_array('lines');FOR j IN 0..parts.get_size-1 LOOP line:=TREAT(parts.get(j) AS JSON_OBJECT_T);IF cost_ids.has(line.get_string('ingredientId')) THEN IF line.has('initialQuantity') THEN line.put('initialQuantity',convert_value(line.get_number('initialQuantity'),line.get_string('unit')));END IF;line.put('quantity',convert_value(line.get_number('quantity'),line.get_string('unit')));line.put('unit',CASE WHEN new_unit='u' THEN 'unit' ELSE new_unit END);parts.put(j,line,TRUE);END IF;END LOOP;r.put('lines',parts);recipes.put(i,r,TRUE);END LOOP;
+    version_value:=wrapper.get_number('revision');IF alliance_pos_store.document(b,l,'costing_history',TO_CHAR(version_value)) IS NULL THEN alliance_pos_store.put_document(b,l,'costing_history',TO_CHAR(version_value),wrapper);END IF;m.put('ingredients',ingredients);m.put('recipes',recipes);wrapper.put('model',m);wrapper.put('revision',version_value+1);wrapper.put('actor',u);wrapper.put('updatedAt',alliance_pos_store.stamp);alliance_pos_store.put_document(b,l,'costing','primary',wrapper);
+   END IF;
+  END IF;
+  raw:=alliance_operations.raw_item(b,l,raw_id);payload:=JSON_OBJECT_T(p.to_clob);payload.remove('unitFactor');payload.put('revision',raw.get_number('revision'));data_value:=alliance_materials.run_action(u,b,l,'materials_save',payload,job);
+  item:=JSON_OBJECT_T();item.put('before',before_value);item.put('after',alliance_operations.raw_item(b,l,raw_id));item.put('unitFactor',multiplier);item.put('actorId',u);item.put('at',alliance_pos_store.stamp);alliance_pos_store.put_document(b,l,'op_unitchanges',job,item);RETURN data_value;
+ END;
+END;!';
+  EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE BODY alliance_sales_gate AS
+ FUNCTION enabled(b VARCHAR2,l VARCHAR2) RETURN BOOLEAN IS n NUMBER;BEGIN SELECT COUNT(*) INTO n FROM locations WHERE business_id=b AND id=l AND slug IN('cafeteria','cocteleria');RETURN n=1;END;
+ FUNCTION row_for(u VARCHAR2,b VARCHAR2,l VARCHAR2) RETURN JSON_OBJECT_T IS r JSON_OBJECT_T;BEGIN r:=alliance_pos_store.document(b,l,'op_salesgates',u);IF r IS NULL THEN r:=JSON_OBJECT_T('{"closed":false,"pending":false,"revision":0}');END IF;r.put('userId',u);RETURN r;END;
+ PROCEDURE notice(u VARCHAR2,b VARCHAR2,l VARCHAR2,k VARCHAR2,r JSON_OBJECT_T,body_value VARCHAR2) IS e JSON_OBJECT_T:=JSON_OBJECT_T();id_value VARCHAR2(64):=alliance_security.new_id;name_value VARCHAR2(160);value_clob CLOB;
+ BEGIN SELECT full_name INTO name_value FROM users WHERE id=u AND business_id=b;e.put('id',id_value);e.put('kind',k);e.put('name',name_value);e.put('userId',u);e.put('revision',r.get_number('revision'));e.put('status',CASE WHEN k='sales-reopen-request' THEN 'pending' ELSE 'recorded' END);e.put('at',alliance_pos_store.stamp);e.put('body',name_value||': '||body_value);value_clob:=e.to_clob;INSERT INTO alliance_notice_events(id,business_id,location_id,actor_user_id,kind,payload)VALUES(id_value,b,l,u,k,value_clob);alliance_notices.changed(b,l);END;
+ PROCEDURE finish_requests(u VARCHAR2,b VARCHAR2,l VARCHAR2) IS e JSON_OBJECT_T;value_clob CLOB;BEGIN FOR x IN(SELECT id,payload FROM alliance_notice_events WHERE business_id=b AND location_id=l AND actor_user_id=u AND kind='sales-reopen-request' AND JSON_VALUE(payload,'$.status')='pending')LOOP e:=JSON_OBJECT_T(x.payload);e.put('status','resolved');value_clob:=e.to_clob;UPDATE alliance_notice_events SET payload=value_clob WHERE id=x.id;END LOOP;END;
+ PROCEDURE close_row(u VARCHAR2,b VARCHAR2,l VARCHAR2,r IN OUT JSON_OBJECT_T,expired BOOLEAN) IS BEGIN
+   r.put('closed',TRUE);r.put('pending',FALSE);r.put('revision',NVL(r.get_number('revision'),0)+1);r.put('closedAt',alliance_pos_store.stamp);r.put('reason',CASE WHEN expired THEN 'expired' ELSE 'manual' END);r.remove('expiresAt');alliance_pos_store.put_document(b,l,'op_salesgates',u,r);finish_requests(u,b,l);notice(u,b,l,CASE WHEN expired THEN 'sales-access-expired' ELSE 'sales-closed' END,r,CASE WHEN expired THEN 'se cerraron las ventas al terminar el tiempo autorizado.' ELSE 'cerro su caja de ventas para entregar cuentas al jefe.' END);
+ END;
+ FUNCTION due(r JSON_OBJECT_T) RETURN BOOLEAN IS t VARCHAR2(40):=r.get_string('expiresAt');BEGIN RETURN NOT NVL(r.get_boolean('closed'),FALSE) AND t IS NOT NULL AND t<=alliance_pos_store.stamp;END;
+ PROCEDURE expire_one(u VARCHAR2,b VARCHAR2,l VARCHAR2) IS r JSON_OBJECT_T;BEGIN r:=row_for(u,b,l);IF due(r) THEN alliance_pos_store.lock_scope(b,l);r:=row_for(u,b,l);IF due(r) THEN close_row(u,b,l,r,TRUE);END IF;END IF;END;
+ PROCEDURE expire_due IS r JSON_OBJECT_T;BEGIN FOR x IN(SELECT d.business_id,d.location_id,d.id FROM alliance_pos_documents d JOIN locations l ON l.business_id=d.business_id AND l.id=d.location_id AND l.active=1 WHERE d.entity='op_salesgates' AND l.slug IN('cafeteria','cocteleria') AND JSON_VALUE(d.data_json,'$.closed')='false' AND JSON_VALUE(d.data_json,'$.expiresAt')<=alliance_pos_store.stamp)LOOP expire_one(x.id,x.business_id,x.location_id);END LOOP;END;
+ FUNCTION view_state(u VARCHAR2,b VARCHAR2,l VARCHAR2) RETURN JSON_OBJECT_T IS r JSON_OBJECT_T:=JSON_OBJECT_T();own JSON_OBJECT_T;rows_value JSON_ARRAY_T:=JSON_ARRAY_T();entry JSON_OBJECT_T;n NUMBER;version_value NUMBER;
+ BEGIN
+   r.put('enabled',enabled(b,l));r.put('chief',alliance_security.location_owner(u,b,l));
+   IF enabled(b,l) THEN expire_one(u,b,l);own:=row_for(u,b,l);r.put('own',own);
+    IF alliance_security.location_owner(u,b,l) THEN
+     FOR x IN(SELECT d.id,u.full_name FROM alliance_pos_documents d JOIN users u ON u.business_id=d.business_id AND u.id=d.id AND u.active=1 AND u.deleted_at IS NULL WHERE d.business_id=b AND d.location_id=l AND d.entity='op_salesgates' AND EXISTS(SELECT 1 FROM user_location_roles g WHERE g.business_id=b AND g.user_id=u.id AND (g.role_code='OWNER' OR g.location_id=l)))LOOP expire_one(x.id,b,l);entry:=row_for(x.id,b,l);entry.put('name',x.full_name);rows_value.append(entry);END LOOP;
+    END IF;
+   END IF;r.put('team',rows_value);SELECT NVL(MAX(version),0) INTO version_value FROM alliance_notice_scopes WHERE business_id=b AND location_id=l;r.put('noticeVersion',version_value);r.put('at',alliance_pos_store.stamp);RETURN r;
+ END;
+ FUNCTION run_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) RETURN JSON_OBJECT_T IS r JSON_OBJECT_T;target VARCHAR2(36);minutes_value NUMBER;end_value VARCHAR2(40);n NUMBER;
+ BEGIN
+   IF a='sales_gate_status' THEN alliance_security.keys_only(p,'');RETURN view_state(u,b,l);END IF;
+   IF NOT enabled(b,l) THEN alliance_security.fail(403,'FORBIDDEN','Este control pertenece a cafeteria y cocteleria.');END IF;
+   alliance_pos_store.lock_scope(b,l);target:=u;
+   IF a='sales_gate_approve' THEN
+    IF NOT alliance_security.location_owner(u,b,l) THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede volver a autorizar las ventas.');END IF;
+    alliance_security.keys_only(p,'userId,revision,minutes');target:=alliance_security.text_value(p,'userId',36);
+    SELECT COUNT(*) INTO n FROM users x WHERE x.business_id=b AND x.id=target AND x.active=1 AND x.deleted_at IS NULL AND EXISTS(SELECT 1 FROM user_location_roles g WHERE g.business_id=b AND g.user_id=x.id AND (g.role_code='OWNER' OR g.location_id=l));IF n=0 THEN alliance_security.fail(403,'FORBIDDEN','El usuario ya no pertenece a este negocio.');END IF;
+   ELSE alliance_security.keys_only(p,'revision');END IF;
+   expire_one(target,b,l);r:=row_for(target,b,l);IF alliance_operations.numeric_value(p,'revision')<>r.get_number('revision') THEN alliance_security.fail(409,'VERSION_CONFLICT','El estado de la caja cambio. Actualiza antes de continuar.');END IF;
+   IF a='sales_gate_close' THEN IF NOT r.get_boolean('closed') THEN close_row(target,b,l,r,FALSE);END IF;
+   ELSIF a='sales_gate_request' THEN
+    IF NOT r.get_boolean('closed') THEN alliance_security.fail(409,'GATE_OPEN','La caja ya esta habilitada.');END IF;
+    IF NOT r.get_boolean('pending') THEN r.put('pending',TRUE);r.put('revision',r.get_number('revision')+1);alliance_pos_store.put_document(b,l,'op_salesgates',target,r);notice(target,b,l,'sales-reopen-request',r,'solicito permiso para volver a vender.');END IF;
+   ELSIF a='sales_gate_approve' THEN
+    IF NOT r.get_boolean('closed') THEN alliance_security.fail(409,'GATE_OPEN','La caja ya esta habilitada.');END IF;
+    IF p.has('minutes') AND NOT p.get('minutes').is_null THEN minutes_value:=alliance_operations.numeric_value(p,'minutes',0.01,10080);end_value:=TO_CHAR((SYSTIMESTAMP+NUMTODSINTERVAL(minutes_value,'MINUTE')) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"');END IF;
+    r.put('closed',FALSE);r.put('pending',FALSE);r.put('revision',r.get_number('revision')+1);r.put('approvedBy',u);r.put('openedAt',alliance_pos_store.stamp);IF end_value IS NULL THEN r.remove('expiresAt');ELSE r.put('expiresAt',end_value);END IF;alliance_pos_store.put_document(b,l,'op_salesgates',target,r);finish_requests(target,b,l);notice(target,b,l,'sales-reopened',r,CASE WHEN end_value IS NULL THEN 'el jefe autorizo nuevamente sus ventas, sin limite de tiempo.' ELSE 'el jefe autorizo sus ventas durante '||TO_CHAR(minutes_value)||' minutos.' END);
+   ELSE alliance_security.fail(404,'NOT_FOUND','Control de caja no disponible.');END IF;
+   RETURN view_state(u,b,l);
+ END;
+ PROCEDURE guard_sale(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) IS r JSON_OBJECT_T;c VARCHAR2(80);body JSON_OBJECT_T;blocked BOOLEAN:=FALSE;
+ BEGIN
+   IF NOT enabled(b,l) THEN RETURN;END IF;
+   blocked:=a IN('record_sale','edit_sale','customer_payment','order_submit','order_accept');
+   IF a='query' AND p.get_string('op')<>'select' AND p.get_string('table') IN('session_items','table_sessions') THEN blocked:=TRUE;END IF;
+   IF a='operations_apply' THEN c:=p.get_string('command');body:=p.get_object('payload');IF c IN('debt_pay','ticket_send') OR (c='cash_move' AND body.get_string('kind')='in') THEN blocked:=TRUE;END IF;END IF;
+   IF NOT blocked THEN RETURN;END IF;r:=row_for(u,b,l);IF r.get_boolean('closed') OR due(r) THEN alliance_security.fail(423,'SALES_CLOSED','Tu caja de ventas esta cerrada. Solicita permiso al jefe para volver a vender.');END IF;
+ END;
+END;!';
   EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE BODY alliance_gcobarf_access AS
   FUNCTION restricted(u VARCHAR2,b VARCHAR2,l VARCHAR2) RETURN BOOLEAN IS n NUMBER;
   BEGIN SELECT COUNT(*) INTO n FROM locations WHERE business_id=b AND id=l AND slug='gcobarf';RETURN n=1 AND NOT alliance_security.location_owner(u,b,l);END;
-  PROCEDURE guard_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) IS c VARCHAR2(80);t VARCHAR2(80);
+  PROCEDURE guard_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) IS c VARCHAR2(80);t VARCHAR2(80);slug_value VARCHAR2(80);n NUMBER;item JSON_OBJECT_T;items JSON_ARRAY_T;
   BEGIN
+    SELECT slug INTO slug_value FROM locations WHERE business_id=b AND id=l;
+    IF slug_value IN('cafeteria','cocteleria') AND NOT alliance_security.location_owner(u,b,l) THEN
+      IF a='query' AND p.get_string('op') IN('update','delete','upsert') AND p.get_string('table') IN('menu_items','menu_categories') THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar o eliminar productos.');END IF;
+      IF a IN('adjust_inventory','set_inventory_stock','delete_inventory','clear_inventory','clear_inventory_movements','update_inventory_movement_cost') THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar o eliminar existencias.');END IF;
+      IF a IN('upsert_inventory','sync_inventory') THEN IF a='upsert_inventory' THEN items:=JSON_ARRAY_T();items.append(p.get_object('item'));ELSE items:=p.get_array('items');END IF;FOR i IN 0..items.get_size-1 LOOP item:=TREAT(items.get(i) AS JSON_OBJECT_T);t:=item.get_string('productId');SELECT COUNT(*) INTO n FROM alliance_pos_stock WHERE business_id=b AND location_id=l AND product_id=t;IF n>0 THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar un producto existente.');END IF;END LOOP;END IF;
+      IF a='operations_apply' THEN c:=p.get_string('command');IF c IN('purchase_update','purchase_delete','ingredient_save','ingredient_adjust','materials_save','materials_adjust','materials_delete','materials_season','materials_capacity','materials_empty','materials_unit_save','recipe_link') THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar compras e insumos.');END IF;IF c='materials_link' THEN item:=p.get_object('payload');t:=item.get_string('productId');SELECT COUNT(*) INTO n FROM alliance_pos_stock WHERE business_id=b AND location_id=l AND product_id=t;IF n>0 THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede modificar un producto vinculado.');END IF;END IF;END IF;
+      RETURN;
+    END IF;
     IF NOT restricted(u,b,l) THEN RETURN;END IF;
     IF a='operations_apply' THEN c:=p.get_string('command');END IF;
     IF a='query' THEN t:=p.get_string('table');END IF;
@@ -2906,7 +3011,7 @@ END;!';
     IF action_value='bootstrap' THEN
       initialize(p_business,p_location);r.put('business',alliance_pos_store.document(p_business,p_location,'business_settings','primary'));r.put('tables',alliance_pos_store.list_documents(p_business,p_location,'restaurant_tables'));r.put('categories',alliance_pos_store.list_documents(p_business,p_location,'menu_categories'));r.put('items',alliance_pos_store.list_documents(p_business,p_location,'menu_items'));arr:=JSON_ARRAY_T();FOR x IN(SELECT id FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='op_recipes') LOOP arr.append(x.id);END LOOP;r.put('preparedProductIds',arr);r.put('value',JSON_OBJECT_T(r.to_clob));RETURN r;
     END IF;
-    is_write:=action_value NOT IN('gcobarf_work_load','getAdminSnapshot','query','get_inventory','get_inventory_movements','get_income_report','status','remote_bootstrap','listChatMessages','getClientSnapshot','getEvents','costing_load','costing_product_load','operations_snapshot','operations_device','orders_revision','customer_history','stock_alert_feed','ingredient_transfer_feed','materials_ledger','tips_snapshot','tips_source');
+    is_write:=action_value NOT IN('sales_gate_status','gcobarf_work_load','getAdminSnapshot','query','get_inventory','get_inventory_movements','get_income_report','status','remote_bootstrap','listChatMessages','getClientSnapshot','getEvents','costing_load','costing_product_load','operations_snapshot','operations_device','orders_revision','customer_history','stock_alert_feed','ingredient_transfer_feed','materials_ledger','tips_snapshot','tips_source');
     IF action_value='query' THEN is_write:=payload.get_string('op')<>'select';END IF;
     IF is_write THEN
       grants_hash:=alliance_security.hash_text(q.get_array(p_location).to_string||CASE WHEN alliance_material_ledger.allowed(p_user,p_business,p_location) THEN ':private-costs' ELSE ':standard' END);
@@ -2922,7 +3027,9 @@ END;!';
         EXCEPTION WHEN NO_DATA_FOUND THEN NULL;END;
       END IF;
     END IF;
-    IF action_value IN('gcobarf_work_load','gcobarf_work_save') THEN r.put('value',alliance_gcobarf_access.work(p_user,p_business,p_location,action_value,payload));
+    IF is_write THEN alliance_sales_gate.guard_sale(p_user,p_business,p_location,action_value,payload);END IF;
+    IF action_value IN('sales_gate_status','sales_gate_close','sales_gate_request','sales_gate_approve') THEN r.put('value',alliance_sales_gate.run_action(p_user,p_business,p_location,action_value,payload));
+    ELSIF action_value IN('gcobarf_work_load','gcobarf_work_save') THEN r.put('value',alliance_gcobarf_access.work(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value IN('tips_snapshot','tips_source','tips_distribute','tips_void') THEN r.put('value',alliance_tips.run_action(p_user,p_business,p_location,action_value,payload));
     ELSIF action_value='materials_ledger' THEN r.put('value',alliance_material_ledger.report(p_user,p_business,p_location,payload));
     ELSIF action_value IN('ingredient_transfer_feed','ingredient_transfer_send','ingredient_transfer_accept','ingredient_transfer_reject') THEN r.put('value',alliance_transfers.run_action(p_user,p_business,p_location,action_value,payload));
@@ -2964,9 +3071,9 @@ END;!';
         ELSE q:=JSON_OBJECT_T();q.put('request',value_json.get('value'));q.put('duplicate',FALSE);r.put('value',q);END IF;
       END LOOP;IF action_value='createServiceRequestsBatch' THEN value_json:=JSON_OBJECT_T();value_json.put('results',out_json);r.put('value',value_json);END IF;
     ELSIF action_value IN('listChatMessages','sendChatMessage','closeChatSession') THEN
-      alliance_security.require_location(p_user,p_business,p_location,'service.read');id_value:=payload.get_string('p_session_id');value_json:=alliance_pos_store.document(p_business,p_location,'table_sessions',id_value);IF value_json IS NULL THEN alliance_security.fail(403,'FORBIDDEN','Cuenta no disponible.');END IF;
+      alliance_security.require_location(p_user,p_business,p_location,'service.read');id_value:=payload.get_string('p_session_id');value_json:=alliance_pos_store.document(p_business,p_location,'table_s!') || TO_CLOB(q'!essions',id_value);IF value_json IS NULL THEN alliance_security.fail(403,'FORBIDDEN','Cuenta no disponible.');END IF;
       IF action_value='sendChatMessage' THEN
-        alliance_security.require_location(p_user,p_business,p_location,'service.write');q:=JSON_OBJECT_T();q.put('id',NVL(payload.get_string('p_message_id'),alliance_security.new!') || TO_CLOB(q'!_id));q.put('session_id',id_value);q.put('table_id',value_json.get_string('table_id'));q.put('sender_type','staff');q.put('sender_user_id',p_user);SELECT full_name INTO table_value FROM users WHERE id=p_user AND business_id=p_business;q.put('sender_name',table_value);q.put('body',alliance_security.text_value(payload,'p_body',600));q.put('created_at',alliance_pos_store.stamp);alliance_pos_store.put_document(p_business,p_location,'chat_messages',q.get_string('id'),q);value_json:=JSON_OBJECT_T();value_json.put('message',q);
+        alliance_security.require_location(p_user,p_business,p_location,'service.write');q:=JSON_OBJECT_T();q.put('id',NVL(payload.get_string('p_message_id'),alliance_security.new_id));q.put('session_id',id_value);q.put('table_id',value_json.get_string('table_id'));q.put('sender_type','staff');q.put('sender_user_id',p_user);SELECT full_name INTO table_value FROM users WHERE id=p_user AND business_id=p_business;q.put('sender_name',table_value);q.put('body',alliance_security.text_value(payload,'p_body',600));q.put('created_at',alliance_pos_store.stamp);alliance_pos_store.put_document(p_business,p_location,'chat_messages',q.get_string('id'),q);value_json:=JSON_OBJECT_T();value_json.put('message',q);
       ELSIF action_value='closeChatSession' THEN alliance_security.require_location(p_user,p_business,p_location,'service.write');DELETE FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='chat_messages' AND JSON_VALUE(data_json,'$.session_id')=id_value;value_json:=JSON_OBJECT_T('{"closed":true}');
       ELSE out_json:=JSON_ARRAY_T();FOR x IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='chat_messages' AND JSON_VALUE(data_json,'$.session_id')=id_value ORDER BY created_at,id) LOOP out_json.append(JSON_OBJECT_T(x.data_json));END LOOP;value_json:=JSON_OBJECT_T();value_json.put('messages',out_json);END IF;r.put('value',value_json);
     ELSE alliance_security.fail(404,'NOT_FOUND','Accion no disponible.');END IF;
@@ -3797,6 +3904,9 @@ DECLARE n NUMBER;BEGIN
   IF n>0 THEN RAISE_APPLICATION_ERROR(-20002,'La API debe compilar antes de habilitar usuarios por negocio.');END IF;
   SELECT COUNT(*) INTO n FROM user_constraints WHERE table_name='USERS' AND constraint_name='USERS_USERNAME_UQ';
   IF n>0 THEN EXECUTE IMMEDIATE 'ALTER TABLE users DROP CONSTRAINT users_username_uq DROP INDEX';END IF;
+END;!';
+  EXECUTE IMMEDIATE q'!BEGIN
+ DECLARE n NUMBER;BEGIN SELECT COUNT(*) INTO n FROM user_scheduler_jobs WHERE job_name='ALLIANCE_SALES_GATE_EXPIRE';IF n=0 THEN DBMS_SCHEDULER.CREATE_JOB(job_name=>'ALLIANCE_SALES_GATE_EXPIRE',job_type=>'PLSQL_BLOCK',job_action=>'BEGIN alliance_sales_gate.expire_due;COMMIT;END;',start_date=>SYSTIMESTAMP,repeat_interval=>'FREQ=SECONDLY;INTERVAL=2',enabled=>TRUE,auto_drop=>FALSE);END IF;END;
 END;!';
   SELECT COUNT(*) INTO invalid_count FROM user_errors WHERE name LIKE 'ALLIANCE_%';
   IF invalid_count>0 THEN RAISE_APPLICATION_ERROR(-20002,'Hay errores de compilacion: consultar USER_ERRORS para ALLIANCE_%');END IF;

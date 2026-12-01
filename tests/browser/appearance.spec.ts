@@ -76,8 +76,8 @@ test('la preferencia sigue al negocio entre administración y mesero y conserva 
  await page.getByRole('button',{name:'Modo noche',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('data-appearance','light');
  await page.goto('/negocios/cocteleria/admin.html?demo=1');await expect(page.locator('html')).toHaveAttribute('data-appearance','light');expect(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--accent'))).toBe(brand);
  await page.goto('/negocios/cafeteria/admin.html?demo=1');await expect(page.locator('html')).toHaveAttribute('data-appearance','light');
- await page.emulateMedia({colorScheme:'dark'});await expect(page.locator('html')).toHaveAttribute('data-appearance','dark');
- await page.getByRole('button',{name:'Modo noche',exact:true}).click();await page.emulateMedia({colorScheme:'light'});await page.emulateMedia({colorScheme:'dark'});await expect(page.locator('html')).toHaveAttribute('data-appearance','light');
+ await page.emulateMedia({colorScheme:'dark'});await expect(page.locator('html')).toHaveAttribute('data-appearance','light');
+ await page.getByRole('button',{name:'Modo noche',exact:true}).click();await page.emulateMedia({colorScheme:'light'});await page.emulateMedia({colorScheme:'dark'});await expect(page.locator('html')).toHaveAttribute('data-appearance','dark');
 });
 test('Olivia conserva cristal oscuro y contraste en ambos modos',async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce',colorScheme:'light'});await page.goto('/negocios/cocteleria/admin.html?demo=1');await page.getByRole('button',{name:'Abrir asistente IA Olivia'}).click();
