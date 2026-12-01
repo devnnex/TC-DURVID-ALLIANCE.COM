@@ -6,6 +6,45 @@ CREATE OR REPLACE PACKAGE BODY alliance_operations_commands AS
 FUNCTION run_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) RETURN JSON_OBJECT_T IS
 command_value VARCHAR2(40);job VARCHAR2(80);id_value VARCHAR2(80);entity VARCHAR2(40);permission_value VARCHAR2(80);section_value VARCHAR2(40);summary_value VARCHAR2(240);body JSON_OBJECT_T;entry_payload JSON_OBJECT_T;entry_before JSON_OBJECT_T;o JSON_OBJECT_T;old JSON_OBJECT_T;other JSON_OBJECT_T;row_json JSON_OBJECT_T;ing JSON_OBJECT_T;recipe JSON_OBJECT_T;costing JSON_OBJECT_T;arr JSON_ARRAY_T;lines JSON_ARRAY_T;ingredients JSON_ARRAY_T;out_lines JSON_ARRAY_T:=JSON_ARRAY_T();items JSON_ARRAY_T;at_value VARCHAR2(30):=alliance_activity.occurred_at;
 revision_value NUMBER;n NUMBER;q NUMBER;total_value NUMBER:=0;paid_value NUMBER;usable NUMBER;amount NUMBER;cost_value NUMBER;before_value NUMBER;name_value VARCHAR2(160);label_value VARCHAR2(160);sales_total NUMBER;cost_total NUMBER;sales_count NUMBER;unit_value VARCHAR2(12);method_value VARCHAR2(20);found BOOLEAN;shift_date DATE;
+PROCEDURE purchase_stock(previous_row JSON_OBJECT_T,current_row IN OUT JSON_OBJECT_T,selected_id VARCHAR2) IS
+  previous_receipt JSON_OBJECT_T;next_receipt JSON_OBJECT_T;target JSON_OBJECT_T;target_id VARCHAR2(80);unit_id_value VARCHAR2(12);purchase_name VARCHAR2(160);count_value NUMBER;quantity_value NUMBER;total_cost NUMBER;
+  PROCEDURE change_stock(raw_id VARCHAR2,quantity_delta NUMBER,value_delta NUMBER) IS stock_row JSON_OBJECT_T;remaining NUMBER;balance NUMBER;
+  BEGIN
+    stock_row:=alliance_operations.raw_item(b,l,raw_id);IF stock_row.get_boolean('archived') THEN alliance_security.fail(409,'MATERIALS_MISSING','El insumo vinculado esta retirado. Conservamos la compra para revisar su vinculo.');END IF;
+    remaining:=ROUND(stock_row.get_number('quantity')+quantity_delta,8);balance:=stock_row.get_number('quantity')*stock_row.get_number('unitCost')+value_delta;
+    IF remaining<0 OR balance<-.01 OR (remaining=0 AND ABS(balance)>.01) THEN alliance_security.fail(409,'PURCHASE_STOCK_USED','La compra ya fue utilizada. Revisa las existencias antes de reducirla o eliminarla.');END IF;
+    UPDATE alliance_raw_stock SET unit_cost=CASE WHEN remaining>0 THEN GREATEST(0,balance)/remaining ELSE 0 END WHERE business_id=b AND location_id=l AND id=raw_id;
+    IF quantity_delta<>0 OR value_delta<>0 THEN alliance_operations.raw_move(u,b,l,alliance_security.new_id,raw_id,quantity_delta,'purchase','Compra o correccion de compra');END IF;
+  END;
+BEGIN
+  SELECT COUNT(*) INTO count_value FROM locations WHERE business_id=b AND id=l AND slug='gcobarf';IF count_value=0 THEN RETURN;END IF;
+  IF previous_row IS NOT NULL THEN previous_receipt:=previous_row.get_object('stockReceipt');END IF;
+  IF current_row IS NOT NULL THEN
+    IF current_row.has('quantityText') THEN alliance_security.fail(400,'INVALID_INPUT','Elige una unidad y una cantidad numerica para ingresar la compra a la macro.');END IF;
+    unit_id_value:=current_row.get_string('unit');target_id:=selected_id;purchase_name:=current_row.get_string('name');
+    IF target_id IS NOT NULL THEN
+      target:=alliance_operations.raw_item(b,l,target_id);IF target.get_boolean('archived') OR target.get_string('stage')='seasoned' THEN alliance_security.fail(409,'MATERIALS_MISSING','Selecciona un insumo crudo disponible.');END IF;
+      quantity_value:=alliance_operations.convert_quantity(1,unit_id_value,target.get_string('unit'));
+    ELSE
+      SELECT COUNT(*),MIN(s.id) INTO count_value,target_id FROM alliance_raw_stock s JOIN units_of_measure su ON su.id=s.unit_id JOIN units_of_measure pu ON pu.id=unit_id_value AND pu.dimension=su.dimension
+        WHERE s.business_id=b AND s.location_id=l AND s.stock_stage='raw' AND NLSSORT(REGEXP_REPLACE(TRIM(s.name),'[[:space:]]+',' '),'NLS_SORT=BINARY_AI')=NLSSORT(REGEXP_REPLACE(TRIM(purchase_name),'[[:space:]]+',' '),'NLS_SORT=BINARY_AI')
+        AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='op_archivedingredients' AND d.id=s.id);
+      IF count_value>1 THEN alliance_security.fail(409,'MATERIALS_AMBIGUOUS','Hay varios insumos con ese nombre. Selecciona el que recibira la compra.');END IF;
+      IF target_id IS NULL THEN
+        target_id:=SUBSTR('buy_'||current_row.get_string('id'),1,80);label_value:=current_row.get_string('name');
+        INSERT INTO alliance_raw_stock(business_id,location_id,id,name,unit_id,quantity,unit_cost,stock_stage)VALUES(b,l,target_id,label_value,unit_id_value,0,0,'raw');
+        label_value:=alliance_seasoned.ensure_pair(b,l,target_id);
+      END IF;target:=alliance_operations.raw_item(b,l,target_id);
+    END IF;
+    next_receipt:=JSON_OBJECT_T();next_receipt.put('ingredientId',target_id);next_receipt.put('unit',target.get_string('unit'));next_receipt.put('quantity',alliance_operations.convert_quantity(current_row.get_number('quantity'),unit_id_value,target.get_string('unit')));next_receipt.put('total',current_row.get_number('total'));current_row.put('stockReceipt',next_receipt);
+  END IF;
+  IF previous_receipt IS NOT NULL AND next_receipt IS NOT NULL AND previous_receipt.get_string('ingredientId')=next_receipt.get_string('ingredientId') THEN
+    change_stock(next_receipt.get_string('ingredientId'),next_receipt.get_number('quantity')-alliance_operations.convert_quantity(previous_receipt.get_number('quantity'),previous_receipt.get_string('unit'),next_receipt.get_string('unit')),next_receipt.get_number('total')-previous_receipt.get_number('total'));
+  ELSE
+    IF previous_receipt IS NOT NULL THEN change_stock(previous_receipt.get_string('ingredientId'),-previous_receipt.get_number('quantity'),-previous_receipt.get_number('total'));END IF;
+    IF next_receipt IS NOT NULL THEN change_stock(next_receipt.get_string('ingredientId'),next_receipt.get_number('quantity'),next_receipt.get_number('total'));END IF;
+  END IF;
+END;
 BEGIN
 IF a='operations_snapshot' THEN RETURN alliance_operations.snapshot(u,b,l);END IF;
 IF a='customer_history' THEN RETURN alliance_operations.customer_history(u,b,l,p);END IF;
@@ -55,7 +94,7 @@ ELSIF command_value='ingredient_adjust' THEN
   alliance_security.keys_only(body,'ingredientId,quantity,kind,reason,totalCost');id_value:=alliance_security.text_value(body,'ingredientId',80);q:=alliance_operations.numeric_value(body,'quantity',0.00000001);name_value:=alliance_security.text_value(body,'reason',160);IF body.get_string('kind') NOT IN('waste','in','out') THEN alliance_security.fail(400,'INVALID_INPUT','Ajuste no disponible.');END IF;
   entry_before:=alliance_operations.raw_item(b,l,id_value);IF body.get_string('kind')='in' THEN ing:=alliance_operations.raw_item(b,l,id_value);cost_value:=(GREATEST(ing.get_number('quantity'),0)*ing.get_number('unitCost')+alliance_operations.numeric_value(body,'totalCost'))/(GREATEST(ing.get_number('quantity'),0)+q);IF cost_value>9999999999999999 THEN alliance_security.fail(400,'INVALID_INPUT','El valor por unidad es demasiado alto.');END IF;UPDATE alliance_raw_stock SET unit_cost=cost_value WHERE business_id=b AND location_id=l AND id=id_value;END IF;alliance_operations.raw_move(u,b,l,job,id_value,CASE WHEN body.get_string('kind')='in' THEN q ELSE -q END,body.get_string('kind'),SUBSTR(name_value,1,80));IF body.get_string('kind') IN('in','out') THEN alliance_material_ledger.annotate(u,b,l,job,'materials_adjust',body,entry_before);END IF;summary_value:='Registro un ajuste de insumos: '||name_value;
 ELSIF command_value IN('purchase_record','purchase_update','purchase_delete') THEN
-  IF command_value='purchase_delete' THEN alliance_security.keys_only(body,'id,revision');ELSE alliance_security.keys_only(body,'id,revision,name,quantity,quantityText,unit,total');END IF;
+  IF command_value='purchase_delete' THEN alliance_security.keys_only(body,'id,revision');ELSE alliance_security.keys_only(body,'id,revision,name,quantity,quantityText,unit,total,ingredientId');END IF;
   id_value:=alliance_security.text_value(body,'id',80);old:=alliance_operations.get_row(b,l,'purchases',id_value);
   IF command_value='purchase_record' THEN
     IF old IS NOT NULL THEN alliance_security.fail(409,'DUPLICATE_OPERATION','Esta compra ya existe.');END IF;
@@ -65,6 +104,7 @@ ELSIF command_value IN('purchase_record','purchase_update','purchase_delete') TH
     IF NVL(old.get_number('revision'),1)<>alliance_operations.numeric_value(body,'revision') THEN alliance_security.fail(409,'VERSION_CONFLICT','La compra cambió. Actualiza antes de guardar.');END IF;
   END IF;
   IF command_value='purchase_delete' THEN
+    entry_payload:=NULL;purchase_stock(old,entry_payload,NULL);
     DELETE FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='op_purchases' AND id=id_value;
     summary_value:='Eliminó una compra: '||old.get_string('name');
   ELSE
@@ -81,6 +121,7 @@ ELSIF command_value IN('purchase_record','purchase_update','purchase_delete') TH
       o.put('quantity',q);o.put('unit',unit_value);o.put('unitPrice',total_value/q);
     END IF;
     revision_value:=1;IF old IS NOT NULL THEN revision_value:=NVL(old.get_number('revision'),1)+1;END IF;o.put('revision',revision_value);
+    o.put('id',id_value);purchase_stock(old,o,CASE WHEN body.has('ingredientId') THEN alliance_security.text_value(body,'ingredientId',80) ELSE NULL END);
     alliance_operations.put_row(u,b,l,'purchases',id_value,o);
     summary_value:=CASE command_value WHEN 'purchase_update' THEN 'Editó una compra: ' ELSE 'Registró una compra: ' END||name_value;
   END IF;

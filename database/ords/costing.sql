@@ -127,6 +127,25 @@ CREATE OR REPLACE PACKAGE BODY alliance_costing AS
   END;
   FUNCTION run_action(p_user VARCHAR2,p_business VARCHAR2,p_location VARCHAR2,p_action VARCHAR2,p_payload JSON_OBJECT_T) RETURN JSON_OBJECT_T IS
     r JSON_OBJECT_T:=JSON_OBJECT_T();o JSON_OBJECT_T;model_json JSON_OBJECT_T;history_json JSON_ARRAY_T:=JSON_ARRAY_T();approved_json JSON_ARRAY_T:=JSON_ARRAY_T();recipe_id VARCHAR2(80);revision_value NUMBER:=0;stamp_value VARCHAR2(40);actor_name VARCHAR2(160);actor_id_value VARCHAR2(36);old_json CLOB;new_json CLOB;
+    FUNCTION production_signature(m JSON_OBJECT_T,k VARCHAR2) RETURN CLOB IS
+      recipes JSON_ARRAY_T;ingredients JSON_ARRAY_T;rows_value JSON_ARRAY_T;signature_value JSON_ARRAY_T:=JSON_ARRAY_T();line_signature JSON_ARRAY_T;recipe JSON_OBJECT_T;part JSON_OBJECT_T;ingredient JSON_OBJECT_T;item JSON_OBJECT_T;raw_id VARCHAR2(80);
+    BEGIN
+      IF m IS NULL THEN RETURN NULL;END IF;recipes:=m.get_array('recipes');ingredients:=m.get_array('ingredients');
+      FOR i IN 0..recipes.get_size-1 LOOP item:=TREAT(recipes.get(i) AS JSON_OBJECT_T);IF item.get_string('id')=k THEN recipe:=item;EXIT;END IF;END LOOP;
+      IF recipe IS NULL THEN RETURN NULL;END IF;signature_value.append(recipe.get_number('output'));rows_value:=recipe.get_array('lines');
+      FOR i IN 0..rows_value.get_size-1 LOOP part:=TREAT(rows_value.get(i) AS JSON_OBJECT_T);ingredient:=NULL;FOR j IN 0..ingredients.get_size-1 LOOP item:=TREAT(ingredients.get(j) AS JSON_OBJECT_T);IF item.get_string('id')=part.get_string('ingredientId') THEN ingredient:=item;EXIT;END IF;END LOOP;
+        raw_id:=ingredient.get_string('stockId');IF raw_id IS NOT NULL THEN SELECT NVL(MAX(id),raw_id) INTO raw_id FROM alliance_raw_stock WHERE business_id=p_business AND location_id=p_location AND stock_stage='seasoned' AND (id=raw_id OR source_id=raw_id);END IF;
+        line_signature:=JSON_ARRAY_T();line_signature.append(part.get_string('ingredientId'));line_signature.append(raw_id);line_signature.append(ingredient.get_string('unit'));line_signature.append(part.get_string('unit'));line_signature.append(CASE WHEN part.has('initialQuantity') THEN part.get_number('initialQuantity') ELSE part.get_number('quantity')/alliance_yield.factor(part) END);line_signature.append(part.get_number('quantity'));signature_value.append(line_signature);
+      END LOOP;RETURN signature_value.to_clob;
+    END;
+    PROCEDURE post_changed(k VARCHAR2) IS before_signature CLOB;after_signature CLOB;
+    BEGIN
+      IF old_json IS NOT NULL AND alliance_operations.get_row(p_business,p_location,'productions',k) IS NOT NULL THEN
+        before_signature:=production_signature(JSON_OBJECT_T(old_json).get_object('model'),k);after_signature:=production_signature(model_json,k);
+        IF before_signature IS NOT NULL AND after_signature IS NOT NULL AND DBMS_LOB.COMPARE(before_signature,after_signature)=0 THEN alliance_production.post_batch(p_user,p_business,p_location,model_json,k,TRUE);RETURN;END IF;
+      END IF;
+      alliance_production.post_batch(p_user,p_business,p_location,model_json,k);
+    END;
   BEGIN
     alliance_security.require_location(p_user,p_business,p_location,'inventory.read');
     o:=alliance_pos_store.document(p_business,p_location,'costing','primary');IF o IS NOT NULL THEN revision_value:=o.get_number('revision');END IF;
@@ -162,11 +181,11 @@ CREATE OR REPLACE PACKAGE BODY alliance_costing AS
       alliance_pos_store.lock_scope(p_business,p_location);o:=alliance_pos_store.document(p_business,p_location,'costing','primary');revision_value:=0;IF o IS NOT NULL THEN revision_value:=o.get_number('revision');old_json:=o.to_clob;END IF;
       IF revision_value<>p_payload.get_number('revision') THEN alliance_security.fail(409,'COSTING_CONFLICT','Otra persona modifico el costeo. Recarga antes de guardar. Tu borrador se conserva.');END IF;
       model_json:=p_payload.get_object('model');validate_model(model_json);alliance_materials.processing_prices(p_business,p_location,CASE WHEN old_json IS NULL THEN NULL ELSE JSON_OBJECT_T(old_json).get_object('model') END,model_json);stamp_value:=alliance_pos_store.stamp;
-      IF p_payload.has('recordProduction') THEN alliance_production.post_batch(p_user,p_business,p_location,model_json,alliance_security.text_value(p_payload,'recordProduction',80));END IF;
+      IF p_payload.has('recordProduction') THEN post_changed(alliance_security.text_value(p_payload,'recordProduction',80));END IF;
       new_json:=model_json.to_clob;
       recipe_id:=p_payload.get_string('recordProduction');
       FOR batch_row IN(SELECT id FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='op_productions' AND id<>NVL(recipe_id,'~')) LOOP
-        FOR batch_recipe IN(SELECT recipe_id FROM JSON_TABLE(new_json,'$.recipes[*]' COLUMNS(recipe_id VARCHAR2(80) PATH '$.id')) WHERE recipe_id=batch_row.id) LOOP alliance_production.post_batch(p_user,p_business,p_location,model_json,batch_row.id);END LOOP;
+        FOR batch_recipe IN(SELECT recipe_id FROM JSON_TABLE(new_json,'$.recipes[*]' COLUMNS(recipe_id VARCHAR2(80) PATH '$.id')) WHERE recipe_id=batch_row.id) LOOP post_changed(batch_row.id);END LOOP;
       END LOOP;
       o:=JSON_OBJECT_T();o.put('model',model_json);o.put('revision',revision_value+1);o.put('updatedAt',stamp_value);o.put('actor',p_user);
       alliance_pos_store.put_document(p_business,p_location,'costing','primary',o);alliance_materials.sync_processing(p_user,p_business,p_location,CASE WHEN old_json IS NULL THEN NULL ELSE JSON_OBJECT_T(old_json).get_object('model') END,model_json,revision_value+1);new_json:=o.to_clob;

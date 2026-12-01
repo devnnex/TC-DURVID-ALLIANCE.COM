@@ -76,6 +76,14 @@ test('actualiza inventario, bloquea agotados y respeta límites en móvil',async
   await page.screenshot({path:'test-results/gcobarf-public-mobile.png',fullPage:true});
 });
 
+test('al volver a la pagina consulta productos nuevos y retira los que dejaron de estar publicados',async({page})=>{
+  const server=await storefront(page);await page.goto('/negocios/gcobarf/pedidos.html');await expect(page.locator('[data-product]')).toHaveCount(2);
+  server.changeCatalog([...server.rows,{...server.rows[0],id:'new-product',name:'Nuevo producto',stock:12}]);
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(page.locator('[data-product="new-product"]')).toContainText('12 disponibles');await expect(page.locator('[data-add="new-product"]')).toBeEnabled();
+  server.changeCatalog([{...server.rows[0],id:'new-product',name:'Nuevo producto',stock:12}]);
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));await expect(page.locator('[data-product]')).toHaveCount(1);await expect(page.locator('[data-product="'+product+'"]')).toHaveCount(0);
+});
+
 test('recupera una respuesta perdida sin duplicar entregas ni descuentos',async({page})=>{
   const server=await storefront(page,{lostAck:true});await checkout(page);await page.locator('#confirm-order').click();
   await expect(page.locator('#checkout-status')).toContainText('Reintentar envío');expect(server.state.stock[product].stock).toBe(3);

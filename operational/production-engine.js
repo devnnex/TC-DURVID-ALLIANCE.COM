@@ -3,6 +3,9 @@ globalThis.AllianceProduction=(()=>{
   const E=()=>AllianceOperationsEngine,M=()=>AllianceMaterialsEngine,clone=v=>structuredClone(v),id=()=>crypto.randomUUID();
   const gcobarf=()=>globalThis.BRANCH_CONFIG?.slug==='gcobarf';
   const fail=message=>{throw Error(message);};
+  function signature(model,recipeId,state){const r=model?.recipes.find(r=>r.id===recipeId);return r?JSON.stringify([r.output,r.lines.map(l=>{const i=model.ingredients.find(i=>i.id===l.ingredientId);return [l.ingredientId,(state?.operations.ingredients.find(raw=>raw.stage==='seasoned'&&(raw.id===i?.stockId||raw.sourceId===i?.stockId))?.id||i?.stockId||null),i?.unit,l.unit,AllianceCosting.lineQuantity(l),l.quantity];})]):null;}
+  function sync(state,oldModel,recipeId,actor){const old=state.operations.productions?.find(p=>p.recipeId===recipeId);if(old&&signature(oldModel,recipeId,state)===signature(state.costing.model,recipeId,state))return price(state,state.costing.model.recipes.find(r=>r.id===recipeId),old,actor);return post(state,recipeId,actor);}
+  function price(state,recipe,row,actor){const calculated=AllianceCosting.calculate(M().pricedModel(state,state.costing.model),recipe);Object.assign(row,{cost:(calculated.ingredients+calculated.direct)*recipe.output,finalUnitCost:calculated.fullCost,monthlyUnitCost:calculated.allocated,at:new Date().toISOString(),actorId:actor.id});if(row.productId&&state.stock[row.productId])Object.assign(state.stock[row.productId],{costPrice:row.cost/recipe.output,finalProductionCost:row.finalUnitCost});return row;}
   function move(state,actor,ingredient,delta,kind,reference){E().move(state.operations,ingredient,delta,kind,reference,{id:id(),actorId:actor.id,actorName:actor.full_name||actor.name,at:new Date().toISOString()});}
   function demand(state,recipe){
     const parts=new Map();
@@ -19,8 +22,7 @@ globalThis.AllianceProduction=(()=>{
     for(const [rawId,delta]of deltas){const raw=state.operations.ingredients.find(i=>i.id===rawId);if(!raw||raw.quantity-delta<-1e-8)fail('No alcanza '+(raw?.name||'un insumo')+(M().seasoned(state)?' en insumos aliñados':'')+' para el adicional de esta producción.');}
     let transferred=old?.transferred||0;if(recipe.output<transferred){stockMove(state,old.productId,recipe.output-transferred,actor,recipeId);transferred=recipe.output;}
     for(const [rawId,delta]of deltas)if(Math.abs(delta)>1e-8)move(state,actor,state.operations.ingredients.find(i=>i.id===rawId),-delta,'production',recipeId);
-    const calculated=AllianceCosting.calculate(M().pricedModel(state,state.costing.model),recipe),row={...old,recipeId,id:recipeId,output:recipe.output,transferred,parts,cost:(calculated.ingredients+calculated.direct)*recipe.output,finalUnitCost:calculated.fullCost,monthlyUnitCost:calculated.allocated,at:new Date().toISOString(),actorId:actor.id};
-    if(row.productId&&state.stock[row.productId])Object.assign(state.stock[row.productId],{costPrice:row.cost/row.output,finalProductionCost:row.finalUnitCost});
+    const row=price(state,recipe,{...old,recipeId,id:recipeId,output:recipe.output,transferred,parts},actor);
     state.operations.productions=state.operations.productions.filter(p=>p.recipeId!==recipeId);state.operations.productions.push(row);state.operations.recipes=state.operations.recipes.filter(r=>r.recipeId!==recipeId);return row;
   }
   function transfer(state,recipeId,productId,actor){
@@ -40,5 +42,5 @@ globalThis.AllianceProduction=(()=>{
     for(const row of proposed){state.operations.preparations=state.operations.preparations.filter(p=>p.id!==row.id);state.operations.preparations.push(row);}
   }
   function settle(state,line,saleId,sessionId){const row=state.operations.preparations?.find(p=>p.id===line.id&&p.status==='active'&&p.productId===line.menu_item_id&&p.sessionId===sessionId);if(!row)return false;if(row.quantity!==line.quantity)fail('El consumo cambió. Actualiza antes de cobrar.');row.status='sold';row.saleId=saleId;line.recipeId=row.recipeId;line.recipeConsumption=row.parts.map(p=>({...p,quantity:p.quantity/row.quantity}));return true;}
-  return {post,transfer,reconcile,settle,demand};
+  return {post,sync,signature,transfer,reconcile,settle,demand};
 })();

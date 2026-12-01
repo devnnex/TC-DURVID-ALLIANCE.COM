@@ -1,0 +1,30 @@
+import {executeSql,ordsRoot} from './ords-sql.js';
+await executeSql(`DECLARE
+ u VARCHAR2(36);b VARCHAR2(36);l VARCHAR2(36);saved JSON_OBJECT_T;m JSON_OBJECT_T;recipes JSON_ARRAY_T;expenses JSON_ARRAY_T;recipe JSON_OBJECT_T;p JSON_OBJECT_T;reply JSON_OBJECT_T;cmd JSON_OBJECT_T;body JSON_OBJECT_T;purchase JSON_OBJECT_T;stock_row JSON_OBJECT_T;buy_id VARCHAR2(80):=alliance_security.new_id;second_id VARCHAR2(80):=alliance_security.new_id;raw_id VARCHAR2(80);q NUMBER;before_cost NUMBER;before_total NUMBER;after_total NUMBER;rev NUMBER;
+ PROCEDURE buy(command_name VARCHAR2,payload JSON_OBJECT_T) IS BEGIN cmd:=JSON_OBJECT_T();cmd.put('id',alliance_security.new_id);cmd.put('command',command_name);cmd.put('payload',payload);reply:=alliance_operations_commands.run_action(u,b,l,'operations_apply',cmd);END;
+BEGIN
+ SELECT business_id,id INTO b,l FROM locations WHERE slug='gcobarf' AND active=1;
+ SELECT MIN(r.user_id) INTO u FROM user_location_roles r JOIN users v ON v.business_id=r.business_id AND v.id=r.user_id AND v.active=1 WHERE r.business_id=b AND (r.role_code='OWNER' OR r.role_code='BOSS' AND r.location_id=l);
+ SELECT SUM(quantity) INTO before_total FROM alliance_raw_stock WHERE business_id=b AND location_id=l;
+ saved:=alliance_pos_store.document(b,l,'costing','primary');m:=saved.get_object('model');rev:=saved.get_number('revision');recipes:=m.get_array('recipes');
+ IF recipes.get_size>0 THEN recipe:=TREAT(recipes.get(0) AS JSON_OBJECT_T);recipe.put('name','Verificacion transaccional de edicion');recipes.put(0,recipe,TRUE);m.put('recipes',recipes);p:=JSON_OBJECT_T();p.put('model',m);p.put('revision',rev);reply:=alliance_costing.run_action(u,b,l,'costing_save',p);rev:=rev+1;
+ stock_row:=alliance_operations.get_row(b,l,'productions',recipe.get_string('id'));IF stock_row IS NOT NULL THEN
+ before_cost:=stock_row.get_number('cost');expenses:=m.get_array('expenses');body:=JSON_OBJECT_T('{"id":"verify-finance","name":"Verificacion transaccional","kind":"batch","amount":100,"periodMonths":1,"allocation":"units","includedElsewhere":false}');body.put('recipeId',recipe.get_string('id'));expenses.append(body);m.put('expenses',expenses);p.put('model',m);p.put('revision',rev);reply:=alliance_costing.run_action(u,b,l,'costing_save',p);rev:=rev+1;
+ stock_row:=alliance_operations.get_row(b,l,'productions',recipe.get_string('id'));IF ABS(stock_row.get_number('cost')-before_cost-100)>.000001 THEN RAISE_APPLICATION_ERROR(-20006,'La edicion financiera no actualizo el costo del lote.');END IF;
+ expenses.remove(expenses.get_size-1);m.put('expenses',expenses);END IF;
+ recipes.remove(0);m.put('recipes',recipes);p.put('model',m);p.put('revision',rev);reply:=alliance_costing.run_action(u,b,l,'costing_save',p);
+ SELECT SUM(quantity) INTO after_total FROM alliance_raw_stock WHERE business_id=b AND location_id=l;IF before_total<>after_total THEN RAISE_APPLICATION_ERROR(-20001,'Editar o eliminar movio insumos historicos.');END IF;END IF;
+ ROLLBACK;
+ body:=JSON_OBJECT_T();body.put('id',buy_id);body.put('name','Verificacion compra '||buy_id);body.put('quantity',1000);body.put('unit','g');body.put('total',10000);buy('purchase_record',body);
+ purchase:=alliance_operations.get_row(b,l,'purchases',buy_id);raw_id:=purchase.get_object('stockReceipt').get_string('ingredientId');stock_row:=alliance_operations.raw_item(b,l,raw_id);IF stock_row.get_number('quantity')<>1000 THEN RAISE_APPLICATION_ERROR(-20002,'La compra no ingreso a la macro.');END IF;
+ body.put('id',second_id);body.put('quantity',1);body.put('unit','kg');body.put('total',20000);buy('purchase_record',body);stock_row:=alliance_operations.raw_item(b,l,raw_id);IF stock_row.get_number('quantity')<>2000 OR ABS(stock_row.get_number('unitCost')-15)>0.000001 THEN RAISE_APPLICATION_ERROR(-20003,'La segunda compra no sumo al mismo insumo con costo promedio.');END IF;
+ body.put('revision',1);body.put('quantity',2);body.put('total',40000);body.put('ingredientId',raw_id);buy('purchase_update',body);stock_row:=alliance_operations.raw_item(b,l,raw_id);IF stock_row.get_number('quantity')<>3000 THEN RAISE_APPLICATION_ERROR(-20004,'Editar duplico la compra.');END IF;
+ body:=JSON_OBJECT_T();body.put('id',second_id);body.put('revision',2);buy('purchase_delete',body);stock_row:=alliance_operations.raw_item(b,l,raw_id);IF stock_row.get_number('quantity')<>1000 THEN RAISE_APPLICATION_ERROR(-20005,'Eliminar no revirtio la entrada.');END IF;
+ ROLLBACK;
+EXCEPTION WHEN OTHERS THEN ROLLBACK;RAISE;
+END;`);
+console.log('Oracle: edición y eliminación de recetas con insumos retirados; compras, acumulación, costo promedio y correcciones verificados. Transacciones de prueba revertidas.');
+const expected=(await executeSql("SELECT p.id FROM alliance_pos_stock s JOIN products p ON p.business_id=s.business_id AND p.id=s.product_id JOIN locations l ON l.business_id=s.business_id AND l.id=s.location_id JOIN alliance_pos_documents d ON d.business_id=s.business_id AND d.location_id=s.location_id AND d.entity='menu_items' AND d.id=p.id WHERE l.slug='gcobarf' AND s.stock>=1 AND p.active=1 AND p.price_minor>0 AND NVL(JSON_VALUE(d.data_json,'$.is_available'),'true')='true' AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents r WHERE r.business_id=s.business_id AND r.location_id=s.location_id AND r.entity='op_recipes' AND r.id=p.id)")).flatMap(row=>row.resultSet?.items||[]) as {id:string}[];
+const response=await fetch(ordsRoot+'alliance/api/v1/rpc',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:'POST',path:'/gcobarf/public',body:{action:'catalog'}})});const envelope=await response.json();if(envelope.status!==200)throw Error('No se pudo consultar el catálogo público.');
+const available=envelope.data.products.filter((p:any)=>p.available&&p.stock>=1).map((p:any)=>p.id).sort();if(JSON.stringify(expected.map(p=>p.id).sort())!==JSON.stringify(available))throw Error('El catálogo no coincide con los productos disponibles.');
+console.log('Catálogo público: todos los productos disponibles coinciden con Oracle ('+available.length+').');

@@ -15,7 +15,7 @@
   };
   const keys={orders:'gcobarf-public-orders-v1',pending:'gcobarf-public-pending-v1',cart:'gcobarf-public-cart-v1'};
   const load=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}};
-  let products=[],category='',cart=new Map(),connected=false,catalogBusy=false,submitting=false,ordersBusy=false,signature='',toastTimer,lastFocus,lastProductFocus,activeProductId='',detailQuantity=1,cartStep='review';
+  let products=[],category='',cart=new Map(),connected=false,catalogBusy=false,catalogQueued=false,submitting=false,ordersBusy=false,signature='',toastTimer,lastFocus,lastProductFocus,activeProductId='',detailQuantity=1,cartStep='review';
   const quantityIssues=new Set();
   let celebrationTimer;
   const draft=load(keys.cart,[]);
@@ -149,7 +149,7 @@
     saveCart();renderCart();refreshProductControls();$('#product-dialog').close();cartFeedback(row.id,editing?'Pedido actualizado':'Agregado a tu pedido',detailQuantity+' × '+row.name);
   }
   async function refreshCatalog(){
-    if(catalogBusy||document.hidden)return;catalogBusy=true;
+    if(document.hidden)return;if(catalogBusy){catalogQueued=true;return;}catalogBusy=true;
     try{
       const data=await rpc({action:'catalog'});if(!Array.isArray(data.products))throw new Error('El catálogo no está disponible.');
       const changed=signature!==JSON.stringify(data.products),previous=products;products=data.products;signature=JSON.stringify(products);connected=true;
@@ -163,7 +163,7 @@
         categories();renderProducts();renderCart(!$('#cart-dialog').open||cartStep!=='review');refreshDetail();
       }else updateSubmit();
     }catch(error){connected=false;$('#connection').textContent='Sin conexión · reintentando';$('#connection').classList.add('offline');$('#catalog-message').textContent='No pudimos actualizar el inventario. Para confirmar tu pedido necesitamos conexión con el negocio.';updateSubmit();}
-    finally{catalogBusy=false;}
+    finally{catalogBusy=false;if(catalogQueued){catalogQueued=false;void refreshCatalog();}}
   }
   function openCart(){lastFocus=document.activeElement;cartStep=pending?'details':'review';refreshDateBounds();renderCart();$('#cart-dialog').showModal();}
   function showSuccess(row){
@@ -291,6 +291,8 @@
   $('#new-order').addEventListener('click',()=>{$('#success-dialog').close();$('#catalogo').scrollIntoView({behavior:reducedMotion()?'auto':'smooth'});});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshDateBounds();void refreshCatalog();void refreshOrders();}});
   window.addEventListener('online',()=>{void refreshCatalog();void refreshOrders();});
+  window.addEventListener('focus',()=>void refreshCatalog());
+  window.addEventListener('pageshow',()=>void refreshCatalog());
   window.addEventListener('offline',()=>{connected=false;$('#connection').textContent='Sin conexión';$('#connection').classList.add('offline');updateSubmit();});
   window.addEventListener('storage',event=>{if(event.key===keys.orders){saved=load(keys.orders,[]);if(!Array.isArray(saved))saved=[];saved=saved.filter(row=>/^[a-f0-9]{64}$/.test(row?.token)).slice(-50);void refreshOrders();}});
   initDates();
