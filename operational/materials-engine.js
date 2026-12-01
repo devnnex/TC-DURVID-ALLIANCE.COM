@@ -27,7 +27,7 @@ globalThis.AllianceMaterialsEngine=(()=>{
   }
   function pricedModel(state,model,mappings=[]){
     if(!seasoned(state))return model;const copy=structuredClone(model),mapped=new Map(mappings.map(m=>[m.ingredientId,m.stockId]));
-    for(const ingredient of copy.ingredients){let raw=state.operations.ingredients.find(i=>i.id===(mapped.get(ingredient.id)||ingredient.stockId)&&!i.archived);if(raw?.stage!=='seasoned')raw=state.operations.ingredients.find(i=>i.sourceId===raw?.id&&i.stage==='seasoned'&&!i.archived);if(!raw){const suggestion=stockSuggestion(state,ingredient);raw=state.operations.ingredients.find(i=>i.id===suggestion.stockId&&!i.archived);}if(raw){ingredient.stockId=raw.id;ingredient.purchasePrice=raw.unitCost*E().convert(ingredient.quantity,ingredient.unit,raw.unit,state.units)*(ingredient.recoverableTax?1+ingredient.purchaseTaxRate/100:1);}}
+    for(const ingredient of copy.ingredients){let raw=state.operations.ingredients.find(i=>i.id===(mapped.get(ingredient.id)||ingredient.stockId)&&!i.archived);if(raw?.stage!=='seasoned')raw=state.operations.ingredients.find(i=>i.sourceId===raw?.id&&i.stage==='seasoned'&&!i.archived);if(!raw){const suggestion=stockSuggestion(state,ingredient);raw=state.operations.ingredients.find(i=>i.id===suggestion.stockId&&!i.archived);}if(raw&&['cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug)&&raw.stage==='seasoned')raw=state.operations.ingredients.find(i=>i.id===raw.sourceId&&!i.archived);if(raw){ingredient.stockId=raw.id;ingredient.purchasePrice=raw.unitCost*E().convert(ingredient.quantity,ingredient.unit,raw.unit,state.units)*(ingredient.recoverableTax?1+ingredient.purchaseTaxRate/100:1);}}
     return copy;
   }
   function productCost(state,productId){
@@ -37,7 +37,7 @@ globalThis.AllianceMaterialsEngine=(()=>{
   function stockSuggestion(state,ingredient){
     const compatible=state.operations.ingredients.filter(raw=>!raw.archived&&(!seasoned(state)||raw.stage==='seasoned')&&base(raw.unit)===base(ingredient.unit));
     const unique=ids=>{const matches=compatible.filter(raw=>ids.has(raw.id));return {stockId:matches.length===1?matches[0].id:null,ambiguous:matches.length>1};};
-    if(ingredient.stockId){const result=unique(new Set([ingredient.stockId]));if(result.stockId)return result;}
+    if(ingredient.stockId){const result=unique(new Set([ingredient.stockId,...compatible.filter(raw=>raw.sourceId===ingredient.stockId).map(raw=>raw.id)]));if(result.stockId)return result;}
     const linked=state.operations.recipes.filter(r=>r.managed&&state.docs.menu_items.some(p=>p.id===r.productId));
     const same=unique(new Set(linked.flatMap(r=>(r.mappings||[]).filter(m=>m.ingredientId===ingredient.id).map(m=>m.stockId))));
     if(same.stockId||same.ambiguous)return same;
@@ -86,7 +86,7 @@ globalThis.AllianceMaterialsEngine=(()=>{
   function apply(state,command,actor){const p=command.payload,k=command.command,s=state.operations,meta={id:command.id,at:new Date().toISOString(),actorId:actor.id,actorName:actor.full_name||actor.name};
     const accounting=['cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug);
     if(accounting&&['materials_save','materials_adjust'].includes(k)&&p.totalCost!==undefined&&actor.role!=='boss')fail('Solo los jefes pueden registrar o cambiar costos.','FORBIDDEN');
-    if(globalThis.BRANCH_CONFIG?.slug==='gcobarf'&&['materials_save','materials_adjust','materials_delete'].includes(k)&&actor.role!=='boss')fail('Solo el jefe puede modificar los insumos de GCOBARF.');
+    if(globalThis.BRANCH_CONFIG?.slug==='gcobarf'&&['materials_capacity','materials_save','materials_adjust','materials_delete'].includes(k)&&actor.role!=='boss')fail('Solo el jefe puede modificar los insumos de GCOBARF.');
     const historyBefore=['materials_save','materials_adjust','materials_delete'].includes(k)?structuredClone(s.ingredients.find(i=>i.id===(p.id||p.ingredientId))||null):null;
     if(k==='materials_season'){
       if(!seasoned(state))fail('Actualiza los datos para abrir los insumos aliñados.');
@@ -112,6 +112,11 @@ globalThis.AllianceMaterialsEngine=(()=>{
       if(!parts.size)fail('La receta necesita cantidades mayores que cero.');const c=AllianceCosting.calculate(pricedModel(state,model,[...mapping].map(([ingredientId,stockId])=>({ingredientId,stockId}))),r),overhead=(r.sheet?(c.worksheet.unforeseen+c.worksheet.management)/r.output:c.direct)*p.salePortions;
       s.recipes=s.recipes.filter(v=>v.productId!==p.productId);s.recipes.push({id:p.productId,productId:p.productId,name:state.docs.menu_items.find(i=>i.id===p.productId).name,recipeId:r.id,managed:true,salePortions:p.salePortions,mappings:[...mapping].map(([ingredientId,stockId])=>({ingredientId,stockId})),overheadCost:overhead,lines:[...parts.values()].sort((a,b)=>a.ingredientId<b.ingredientId?-1:a.ingredientId>b.ingredientId?1:0),...meta,id:p.productId});
       if(p.supplyRecipe!==undefined&&typeof p.supplyRecipe!=='boolean')fail('Revisa el abastecimiento de la receta.');
+      if(p.supplyRecipe&&seasoned(state)&&['cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug)){
+        const needs=supplyNeeds(state,r.id,[...parts.values()],r.output,p.salePortions),transfers=needs.filter(need=>need.missing>0).map(need=>{const target=s.ingredients.find(i=>i.id===need.ingredientId),source=s.ingredients.find(i=>i.id===target.sourceId&&!i.archived);if(!source)fail('Selecciona el insumo crudo disponible para '+target.name+'.');const quantity=round(E().convert(need.missing,target.unit,source.unit,state.units));if(quantity>source.quantity-(reserved(state).get(source.id)||0)+1e-8)fail('No alcanza '+source.name+' en la macro de insumos crudos para preparar la receta.','MATERIALS_INSUFFICIENT');return {target,source,quantity};});
+        for(const {target,source,quantity}of transfers)apply(state,{id:command.id+':prepare:'+target.id,command:'materials_season',payload:{ingredientId:source.id,direction:'prepare',quantity,unit:source.unit,expectedRawRevision:source.revision,expectedPreparedRevision:target.revision}},actor);
+        s.recipeSupplies=(s.recipeSupplies||[]).filter(v=>v.recipeId!==r.id);s.recipeSupplies.push({...meta,id:r.id,recipeId:r.id,output:r.output,parts:needs.map(need=>({ingredientId:need.ingredientId,unit:need.unit,quantity:Math.max(need.quantity,need.covered)}))});
+      }
       if(p.supplyRecipe&&!seasoned(state)){
         if(!['cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug))fail('Este abastecimiento pertenece a Jesspreso Olivia y Coctelería.');
         const needs=supplyNeeds(state,r.id,[...parts.values()],r.output,p.salePortions),previous=s.recipeSupplies?.find(v=>v.recipeId===r.id),covered=new Map((previous?.parts||[]).map(p=>[p.ingredientId,p]));
@@ -123,14 +128,26 @@ globalThis.AllianceMaterialsEngine=(()=>{
     }else if(k==='materials_empty'){
       if(!['cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug)||actor.role!=='boss')fail('Solo un jefe puede vaciar los insumos.');if(p.confirmation!=='VACIAR')fail('Escribe VACIAR para confirmar.');if(state.docs.session_items.some(i=>i.status!=='cancelled'&&state.docs.table_sessions.some(a=>a.id===i.session_id&&a.status==='open')&&s.recipes.some(r=>r.managed&&r.productId===i.menu_item_id)))fail('Cobra o retira los consumos abiertos antes de vaciar los insumos.','OPEN_CONSUMPTION');for(const raw of s.ingredients.filter(i=>!i.archived&&i.stage!=='seasoned'&&i.quantity!==0))E().move(s,raw,-raw.quantity,'out','Vaciado de macro confirmado por el jefe',meta);guard(state);s.recipeSupplies=[];
     }else if(k==='materials_capacity'){
-      if(seasoned(state))fail('Para aumentar las preparaciones, trae cantidades desde la macro a Insumos aliñados.');
-      if(!['cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug))fail('Esta capacidad pertenece a Jesspreso Olivia y Coctelería.');
-      const recipe=s.recipes.find(r=>r.productId===p.productId&&r.managed);if(!recipe?.lines.length)fail('Vincula el producto con su receta antes de aumentar la capacidad.');
+      if(!['gcobarf','cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug))fail('Este negocio no admite aumentos de capacidad.');
+      const production=globalThis.BRANCH_CONFIG?.slug==='gcobarf'?s.productions?.find(r=>r.productId===p.productId&&r.output>0):null;
+      const recipe=s.recipes.find(r=>r.productId===p.productId&&r.managed)||(production?{recipeId:production.recipeId,name:state.docs.menu_items.find(i=>i.id===p.productId)?.name||'Producción',lines:production.parts.map(part=>({...part,quantity:part.quantity/production.output}))}:null);if(!recipe?.lines.length)fail('Vincula el producto con su receta antes de aumentar la capacidad.');
       number(p.quantity,'posibles preparaciones',0,1e9);number(p.expectedCapacity,'capacidad anterior',0,1e9);if(!Number.isInteger(p.quantity)||!Number.isInteger(p.expectedCapacity))fail('Escribe un número entero de preparaciones.');
-      const current=portions(state,p.productId);if(current!==p.expectedCapacity)fail('La capacidad cambió en otro equipo. Actualiza antes de guardar.','VERSION_CONFLICT');if(p.quantity<current)fail('Para retirar insumos, registra la salida desde la macro.');
+      const current=production?state.stock[p.productId]?.stock:portions(state,p.productId);if(current!==p.expectedCapacity)fail('La capacidad cambió en otro equipo. Actualiza antes de guardar.','VERSION_CONFLICT');if(p.quantity<current)fail('Para retirar insumos, registra la salida desde la macro.');
       const delta=p.quantity-current;if(delta){
         const old=s.recipeSupplies?.find(r=>r.recipeId===recipe.recipeId),covered=new Map((old?.parts||[]).map(i=>[i.ingredientId,i]));
-        for(const part of recipe.lines){const raw=s.ingredients.find(i=>i.id===part.ingredientId&&!i.archived);if(!raw)fail('Un insumo de la receta ya no está disponible.');const q=round(E().convert(part.quantity,part.unit,raw.unit,state.units)*delta);if(q>0)E().move(s,raw,q,'in','Capacidad de preparación · '+recipe.name,meta);covered.set(raw.id,{ingredientId:raw.id,unit:raw.unit,quantity:round((covered.get(raw.id)?.quantity||0)+q)});}
+        for(const part of recipe.lines){const raw=s.ingredients.find(i=>i.id===part.ingredientId&&!i.archived);if(!raw)fail('Un insumo de la receta ya no está disponible.');const q=round(E().convert(part.quantity,part.unit,raw.unit,state.units)*delta);if(q>0){
+          const reference='Capacidad de preparación · '+recipe.name;
+          if(seasoned(state)&&raw.stage==='seasoned'){
+            const source=s.ingredients.find(i=>i.id===raw.sourceId&&!i.archived);if(!source)fail('La fuente del insumo aliñado ya no está disponible.');
+            const sourceQuantity=round(E().convert(q,raw.unit,source.unit,state.units)),value=sourceQuantity*source.unitCost;
+            // A single physical entry passes through the macro to prepared stock.
+            // The transfer preserves the value and never counts the entry twice.
+            E().move(s,source,sourceQuantity,'in',reference,{...meta,id:meta.id+':entry'});
+            raw.unitCost=(raw.quantity*raw.unitCost+value)/(raw.quantity+q);
+            E().move(s,source,-sourceQuantity,'season_out',reference,{...meta,id:meta.id+':transfer-out'});E().move(s,raw,q,'season_in',reference,{...meta,id:meta.id+':transfer-in'});
+          }else E().move(s,raw,q,'in',reference,meta);
+        }if(production&&q>0)E().move(s,raw,-q,'production','Producción adicional · '+recipe.name,{...meta,id:meta.id+':production'});covered.set(raw.id,{ingredientId:raw.id,unit:raw.unit,quantity:round((covered.get(raw.id)?.quantity||0)+q)});}
+        if(production){const stock=state.stock[p.productId];stock.stock+=delta;stock.version=(stock.version||0)+1;state.movements.push({movementId:command.id+':production',productId:p.productId,product:recipe.name,before:current,after:stock.stock,delta,type:'ENTRADA_PRODUCCION',reference:'Producción adicional · '+production.recipeId,date:meta.at,user:meta.actorName,unitCost:stock.costPrice,ingredients:recipe.lines.map(part=>({...part,quantity:part.quantity*delta}))});}
         s.recipeSupplies=(s.recipeSupplies||[]).filter(r=>r.recipeId!==recipe.recipeId);s.recipeSupplies.push({...old,...meta,id:recipe.recipeId,recipeId:recipe.recipeId,output:old?.output||0,parts:[...covered.values()]});
       }
     }else if(k==='materials_delete'){

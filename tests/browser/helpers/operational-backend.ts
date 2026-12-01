@@ -2,17 +2,19 @@ import {test,expect,type Page,type Route,type BrowserContext} from '@playwright/
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {randomUUID} from 'node:crypto';
+import {createServer} from 'node:http';
 const branch='11111111-1111-4111-8111-111111111111',user='22222222-2222-4222-8222-222222222222',business='33333333-3333-4333-8333-333333333333',product='44444444-4444-4444-8444-444444444444';
 async function backend(page:Page,{lostAck=false,conflict=false,syncDelay=0,lostAckAction='record_sale'}={}){
   const sandbox:any={structuredClone,crypto:{randomUUID},document:{body:{dataset:{page:'admin'}}},Date,Intl};runInNewContext(readFileSync('operational/jespresso-engine.js','utf8')+readFileSync('operational/costing-engine.js','utf8')+readFileSync('operational/operations-engine.js','utf8')+readFileSync('operational/materials-engine.js','utf8')+readFileSync('operational/material-accounting.js','utf8')+readFileSync('operational/tips-engine.js','utf8')+readFileSync('operational/production-engine.js','utf8')+readFileSync('operational/orders-local.js','utf8')+readFileSync('operational/pos-local.js','utf8'),sandbox);const E=sandbox.AllianceOperationsEngine,POS=sandbox.AllianceLocalPOS({id:user,full_name:'Responsable de prueba',role:'boss'});
   const state:any={costing:{model:sandbox.AllianceCosting.empty(),revision:0,approved:[],history:[]},operations:E.empty(),units:[{id:'u',name:'Unidades',dimension:'COUNT',factor:1}],docs:{business_settings:[{id:'primary',business_name:'Prueba de trabajo local',currency:'COP',accent_color:'#a47a47'}],restaurant_tables:Array.from({length:24},(_,i)=>({id:'table-'+i,table_number:i+1,table_name:'M'+(i+1),qr_code:'qr-'+i,is_active:true})),menu_categories:[{id:'category',name:'Productos'}],menu_items:[{id:product,category_id:'category',name:'Producto de prueba',price:10000,is_available:true}],table_sessions:[],session_items:[],service_requests:[],chat_messages:[]},stock:{[product]:{productId:product,name:'Producto de prueba',code:'PP',category:'Productos',unit:'unidad',stock:5000,costPrice:1000,salePrice:10000,minStock:5,version:1,isAvailable:true}},sales:[],movements:[],receipts:{},events:[],docVersions:{menu_items:{[product]:1}}};
   const context={user:{id:user,business_id:business,business_slug:'tc-alliance',name:'Responsable de prueba',username:'tester'},locations:[{id:branch,slug:'cocteleria',name:'Coctelería de prueba',active:true}],permissions:{[branch]:['home.read','products.read','products.write','inventory.read','inventory.write','service.read','service.write','accounts.read','sales.read','sales.write','movements.read','tables.manage','brand.manage','administration.manage','supplies.read','supplies.write','kitchen.read','kitchen.write','customers.read','customers.write','cash.read','cash.write']},is_owner:true};
   Object.defineProperty(sandbox,'BRANCH_CONFIG',{get:()=>({slug:context.locations[0].slug})});
-  let writes=0,requests=0,ackLost=false,retries=0,blocked=false,unavailable=false,batches=0,snapshots=0,revisions=0;const receipts=new Map<string,any>();
+  let writes=0,requests=0,ackLost=false,retries=0,blocked=false,unavailable=false,batches=0,snapshots=0,revisions=0;const receipts=new Map<string,any>(),httpErrors=new Map<string,number>();
   const tipView=(report:any,p:any={})=>{const q=String(p.query||'').toLowerCase(),rows=report.sources.filter((s:any)=>[s.table,s.invoice,s.waiter].join(' ').toLowerCase().includes(q)),offset=p.sourceOffset||0;return {...report,confirmed:true,sourceTotal:rows.length,sourceOffset:offset,sourceHasMore:offset+25<rows.length,sources:rows.slice(offset,offset+25)};};
   const pattern=/\/api\/v1\/(?:file\/)?rpc$/;const handler=async(route:Route)=>{
     if(route.request().method()!=='POST'){await route.fulfill({status:200,body:''});return;}
     if(unavailable){await route.abort('internetdisconnected');return;}requests++;const request=route.request().postDataJSON();let status=200,data:any={ok:true};
+    if(httpErrors.has(request.body?.action)){await route.fulfill({status:httpErrors.get(request.body.action),body:'Servicio no disponible'});return;}
     if(request.path==='/auth/login/challenge'){status=404;data={error:{message:'Sin prueba de acceso en este servidor de pruebas.'}};}
     else if(request.path==='/auth/login'||request.path==='/auth/refresh')data={access_token:'a'.repeat(64),refresh_token:'b'.repeat(64),provider:'oracle-ords',context,bootstrap:POS.execute(state,'bootstrap',{})};
     else if(request.path==='/context')data=context;
@@ -31,10 +33,31 @@ async function backend(page:Page,{lostAck=false,conflict=false,syncDelay=0,lostA
       if(abortAck){await route.abort('failed');return;}if(batch){status=200;data={results:acks};}
     }
     await route.fulfill({contentType:'application/json',body:JSON.stringify({status,data})});
-  };await page.context().route(pattern,handler);
-  return {context,attach:(context:BrowserContext)=>context.route(pattern,handler),state,unavailable:(value:boolean)=>unavailable=value,counts:()=>({writes,requests,ackLost,retries,blocked,batches,snapshots,revisions})};
+  };
+  // Firefox and WebKit do not consistently expose service-worker-controlled
+  // requests to Playwright routing. Use an actual local HTTP backend so these
+  // browsers exercise their service worker and offline behavior normally.
+  let attach:(context:BrowserContext)=>Promise<unknown>;
+  if(page.context().browser()?.browserType().name()!=='chromium'){
+    const http=createServer(async(req,res)=>{
+      res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Content-Type');res.setHeader('Access-Control-Allow-Methods','POST,OPTIONS');
+      if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
+      const chunks:Buffer[]=[];for await(const chunk of req)chunks.push(Buffer.from(chunk));const body=Buffer.concat(chunks).toString();
+      try{await handler({request:()=>({method:()=>req.method,postDataJSON:()=>JSON.parse(body)}),abort:async()=>{res.destroy();},fulfill:async(value:any)=>{res.writeHead(value.status||200,{'Content-Type':value.contentType||'text/plain'});res.end(value.body||'');}} as unknown as Route);}catch{if(!res.destroyed){res.writeHead(500);res.end('Error del backend de prueba');}}
+    });
+    await new Promise<void>(resolve=>http.listen(0,'127.0.0.1',resolve));const address=http.address();if(!address||typeof address==='string')throw Error('Backend local no disponible.');
+    const api='http://127.0.0.1:'+address.port+'/api/v1';
+    attach=context=>context.addInitScript({content:`{let config;Object.defineProperty(window,'ALLIANCE_CONFIG',{configurable:true,get(){return config;},set(value){config={...value,API_URL:${JSON.stringify(api)}};}});}`});
+    page.context().once('close',()=>{http.closeAllConnections();http.close();});
+  }else attach=context=>context.route(pattern,handler);
+  await attach(page.context());
+  return {context,attach,state,httpError:(action:string,status:number)=>httpErrors.set(action,status),unavailable:(value:boolean)=>unavailable=value,counts:()=>({writes,requests,ackLost,retries,blocked,batches,snapshots,revisions})};
 }
-async function ready(page:Page,root='',slug='cocteleria'){await page.goto(root+'/index.html');await page.evaluate(async()=>{await navigator.serviceWorker.ready;});await page.goto(root+'/negocios/'+slug+'/admin.html?branch='+slug);await page.locator('#loginForm [name=username]').fill('tester');await page.locator('#loginForm [name=pin]').fill('test-password');await page.locator('#loginForm button[type=submit]').click();await expect(page.locator('#metricTables')).toHaveText(slug==='gcobarf'?'0':'24');await expect.poll(()=>page.evaluate(()=>(window as any).AllianceOffline.status().lastSync)).not.toBeNull();await expect.poll(()=>page.evaluate(async()=>{const db=(window as any).AllianceOffline.authStore;const profile=await db.get((window as any).AllianceOfflineAuth.credentialKey('tc-alliance','tester'));return !!profile?.activeWrap;})).toBe(true);}
+async function ready(page:Page,root='',slug='cocteleria'){await page.goto(root+'/negocios/'+slug+'/index.html');if(page.context().browser()?.browserType().name()!=='webkit')await page.evaluate(async()=>{await navigator.serviceWorker.ready;});await page.goto(root+'/negocios/'+slug+'/admin.html?branch='+slug);await page.locator('#loginForm [name=username]').fill('tester');await page.locator('#loginForm [name=pin]').fill('test-password');await page.locator('#loginForm button[type=submit]').click();await expect(page.locator('#metricTables')).toHaveText(slug==='gcobarf'?'0':'24');await expect.poll(()=>page.evaluate(()=>(window as any).AllianceOffline.status().lastSync)).not.toBeNull();await expect.poll(()=>page.evaluate(async()=>{const db=(window as any).AllianceOffline.authStore;const profile=await db.get((window as any).AllianceOfflineAuth.credentialKey('tc-alliance','tester'));return !!profile?.activeWrap;})).toBe(true);}
 async function sell(page:Page,count=1){return page.evaluate(async({product,count})=>{const db=(window as any).OracleDb;for(let i=0;i<count;i++){const id=crypto.randomUUID(),invoice={id,number:'OFF-'+id.slice(0,8),sessionId:'walk-'+id,saleChannel:'walk_in',createdAt:new Date().toISOString(),table:'Venta individual',items:[{id:crypto.randomUUID(),menu_item_id:product,item_name:'Producto de prueba',quantity:1,unit_price:10000}],totals:{subtotal:10000,total:10000,discount:0,tax:0,serviceFee:0,tip:0},payments:[{method:'transfer',amount:10000}]};await db.remote('record_sale',{invoice},id);}return (window as any).AllianceOffline.status();},{product,count});}
 
-export {backend,ready,sell,branch,user,business,product};
+// Windows WebKit's inspector stalls after a worker claims a page. Its tests use
+// a real HTTP backend and simulate API loss; Chromium/Firefox also reload the
+// cached application shell with the entire browser context offline.
+async function setOffline(page:Page,server:Awaited<ReturnType<typeof backend>>,offline:boolean){if(page.context().browser()?.browserType().name()==='webkit')server.unavailable(offline);else await page.context().setOffline(offline);}
+export {backend,ready,sell,branch,user,business,product,setOffline};

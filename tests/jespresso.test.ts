@@ -6,6 +6,18 @@ const E=ctx.AllianceCosting,J=ctx.AllianceJespresso,templates=ctx.JespressoTempl
 const audit=JSON.parse(readFileSync('tests/fixtures/jespresso-workbook.json','utf8'));
 function fixture(title:string){const t=structuredClone(templates.find((v:any)=>v.title===title));const model=E.empty();model.ingredients=t.ingredients;model.recipes=[t.recipe];model.channels=[{id:'jespresso-direct',name:'Venta directa',salesPercent:0,paymentPercent:0,flatFee:0,feeBase:'net'}];return {model,r:t.recipe,c:E.calculate(model,t.recipe)};}
 describe('Recetas Jespresso: libro completo y operaciones exactas',()=>{
+  it('divide el costo por el factor porcentual y conserva las demás bases e impuestos',()=>{
+    const {model,r}=fixture('DESGRANADOS');J.upgrade(r.sheet);r.sheet.factorPercent=40;
+    const c=E.calculate(model,r);expect(c.cost).toBe(8338.203125);expect(c.worksheet.saleBase).toBe(c.cost/.4);
+    expect(c.worksheet.capital).toBeCloseTo(c.worksheet.saleBase*c.worksheet.capitalPercent/100,9);
+    expect(c.worksheet.consumption).toBeCloseTo(c.worksheet.saleBase*.08,9);expect(c.worksheet.iva).toBeCloseTo(c.worksheet.saleBase*.19,9);
+    expect(c.recommended).toBeCloseTo(c.worksheet.saleBase+c.worksheet.capital+c.worksheet.consumption+c.worksheet.iva,9);
+    r.sheet.factorPercent=100;expect(E.calculate(model,r).worksheet.saleBase).toBe(c.cost);
+    for(const value of [0,-1,100.01,200,NaN,Infinity]){r.sheet.factorPercent=value;expect(()=>E.validate(model)).toThrow();}
+  });
+  it('convierte los multiplicadores existentes una sola vez sin cambiar sus precios',()=>{
+    for(const title of templates.map((t:any)=>t.title)){const {model,r,c}=fixture(title);J.upgrade(r.sheet);const factor=r.sheet.factorPercent;J.upgrade(r.sheet);expect(r.sheet.factorPercent).toBe(factor);expect(factor).toBeGreaterThan(0);expect(factor).toBeLessThanOrEqual(100);expect(E.calculate(model,r).recommended).toBeCloseTo(c.recommended,7);}
+  });
   it('importa las 27 hojas y 31 variantes sin confundir masa con pan de bono',()=>{expect(audit.sheets).toHaveLength(27);expect(templates).toHaveLength(31);expect(templates.map((v:any)=>v.title)).toContain('MASA PARA EMPANADAS');expect(new Set(templates.map((v:any)=>v.key)).size).toBe(31);});
   for(const template of templates)it(`verifica cada importe original y el cálculo corregido: ${template.title}`,()=>{
     const {model,r,c}=fixture(template.title);expect(()=>E.validate(model)).not.toThrow();

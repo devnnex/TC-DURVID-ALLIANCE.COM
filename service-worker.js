@@ -1,5 +1,5 @@
 /* Cache public application files only. API requests and account data never enter this cache. */
-const BUILD_VERSION='b65bae863049f90ce035e435';
+const BUILD_VERSION='0462fef4d4173008a03c5567';
 const ROOT=new URL(self.location.pathname.includes('/negocios/')?'../../':'./',self.location.href);
 const CACHE_PREFIX='alliance-portal-'+encodeURIComponent(ROOT.pathname)+':';
 const PORTAL_CACHE=CACHE_PREFIX+BUILD_VERSION;
@@ -47,7 +47,7 @@ const PUBLIC_ASSETS=['negocios/cocteleria/waiter.webmanifest','negocios/cafeteri
   'operational/team/team-panel.js','operational/team/team-panel.css','operational/operations-engine.js','operational/customer-ledger.js','operational/disclosures.js','operational/pos-local.js','operational/orders-local.js','operational/orders-panel.js','operational/printing.js','operational/waiter.js','operational/waiter-brand.js','operational/waiter.css','operational/auth-proof.js','operational/browser-storage.js','operational/performance.js','operational/dialogs.js','operational/offline.js','operational/offline-auth.js','operational/forms.js','operational/selectors.js','operational/selectors.css','operational/gcobarf-calendar.js','operational/gcobarf-calendar.css','operational/operations.js','operational/operations.css','operational/sales-range.js','operational/app.js','operational/style.css','operational/currency.js','operational/stock-alerts-engine.js','operational/stock-alerts.js','operational/stock-alerts.css','operational/ingredient-transfers.js','operational/ingredient-transfers.css','operational/product-photos.js','operational/tips-engine.js','operational/tips.js','operational/tips.css','operational/customer-crm.js','operational/customer-crm.css','operational/activity.js','operational/oracle-client.js','operational/demo-client.js','operational/ingredient-yield.js','operational/ingredient-yield.css','operational/materials-engine.js','operational/production-engine.js','operational/material-accounting.js','operational/material-statistics.js','operational/materials.js','operational/materials.css','operational/menu-polish.css','operational/jespresso-engine.js','operational/jespresso-templates.js','operational/jespresso.js','operational/jespresso.css','operational/costing.js','operational/costing-engine.js','operational/login-feedback.js','operational/login.js','operational/vendor/lucide.js','operational/vendor/qrcode.js','operational/vendor/jspdf.js','operational/vendor/xlsx.js'];
 PUBLIC_ASSETS.push('operational/appearance.js','operational/night.css','operational/team-night.css','operational/assistant.js','operational/assistant.css');
 for(const branch of ['gcobarf','cocteleria','cafeteria','sucursal'])PUBLIC_ASSETS.push('negocios/'+branch+'/admin.html','negocios/'+branch+'/index.html','negocios/'+branch+'/config.js','negocios/'+branch+'/manifest.webmanifest','negocios/'+branch+'/pwa-icon.svg');
-self.addEventListener('install',event=>{event.waitUntil((async()=>{const cache=await caches.open(PORTAL_CACHE);await Promise.all(PUBLIC_ASSETS.map(async path=>{try{const url=new URL(path,ROOT),versioned=new URL(url);versioned.searchParams.set('v',BUILD_VERSION);const response=await fetch(versioned,{cache:'reload'});if(response.ok)await cache.put(/\.(js|css)$/.test(url.pathname)?versioned:url,response);}catch{}}));await self.skipWaiting();})());});
+self.addEventListener('install',event=>{event.waitUntil((async()=>{const cache=await caches.open(PORTAL_CACHE);await Promise.all(PUBLIC_ASSETS.map(async path=>{try{const url=new URL(path,ROOT),versioned=new URL(url);versioned.searchParams.set('v',BUILD_VERSION);const response=await fetch(versioned,{cache:'reload'});if(response.ok)await cache.put(url,response);}catch{}}));await self.skipWaiting();})());});
 self.addEventListener('activate',event=>{event.waitUntil((async()=>{
   let legacy=false;
   for(const key of await caches.keys())if(key.startsWith(CACHE_PREFIX)&&key!==PORTAL_CACHE){const previous=await caches.open(key),page=await previous.match(new URL('index.html',ROOT));if(page&&!(await page.text()).includes('name="alliance-build"'))legacy=true;await caches.delete(key);}
@@ -83,12 +83,12 @@ self.addEventListener('fetch',event=>{
     const cache=await caches.open(PORTAL_CACHE);
     const isCode=['script','style'].includes(event.request.destination),freshCode=isPage||isCode;
     const onlyVersion=[...key.searchParams.keys()].every(k=>k==='v');
-    if(isStatic&&!isCode&&onlyVersion)key.search='';
-    // Only the requested build may reuse its code. Pages still check for releases.
-    const sameBuildCode=isCode&&onlyVersion&&url.searchParams.get('v')===BUILD_VERSION;
-    const cached=async()=>await cache.match(key)||(isCode&&(!url.search||DEVELOPMENT&&onlyVersion)?await cache.match(new URL(url.pathname+'?v='+BUILD_VERSION,url)):!isCode?await cache.match(new URL(url.pathname,url)):undefined);
-    if(!DEVELOPMENT&&(!freshCode||sameBuildCode)){const saved=await cached();if(saved)return saved;}
-    try{const response=await fetch(freshCode?new Request(event.request,{cache:'no-store'}):event.request);if(response.ok&&response.type!=='opaque')await cache.put(key,response.clone());if(!response.ok&&freshCode){const saved=await cached();if(saved)return saved;}return response;}
+    if(isStatic&&onlyVersion)key.search='';
+    // Online pages, scripts and styles always consult the server. The single
+    // stored copy is used only when a network request cannot be completed.
+    const cached=async()=>await cache.match(key)||await cache.match(new URL(url.pathname+'?v='+BUILD_VERSION,url))||(isCode&&(!url.search||DEVELOPMENT&&onlyVersion)?await cache.match(new URL(url.pathname+'?v='+BUILD_VERSION,url)):!isCode?await cache.match(new URL(url.pathname,url)):undefined);
+    if(!DEVELOPMENT&&!freshCode){const saved=await cached();if(saved)return saved;}
+    try{const response=await fetch(freshCode?new Request(event.request,{cache:'no-store'}):event.request);if(response.ok&&response.type!=='opaque')await cache.put(key,response.clone());return response;}
     catch{const saved=await cached();if(saved)return saved;if(isPage){const home=await cache.match(new URL('index.html',ROOT));if(home)return home;}return Response.error();}
   })());
 });

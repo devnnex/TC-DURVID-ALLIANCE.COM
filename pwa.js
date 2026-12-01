@@ -1,7 +1,11 @@
 /* Install from the business portal; URLs stay relative for GitHub Pages. */
 (() => {
   if(location.protocol==='file:'||!('serviceWorker' in navigator))return;
-  navigator.serviceWorker.register('service-worker.js',{scope:'./',updateViaCache:'none'}).catch(()=>{});
+  let registration;
+  navigator.serviceWorker.register('service-worker.js',{scope:'./',updateViaCache:'none'}).then(value=>{registration=value;}).catch(()=>{});
+  const update=()=>{if(navigator.onLine&&!document.hidden)void registration?.update().catch(()=>{});};
+  window.addEventListener('online',update);
+  document.addEventListener('visibilitychange',update);
   let prompt;
   const button=document.querySelector('#installAlliance');
   window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt=e;if(button)button.hidden=false;});

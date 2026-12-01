@@ -18,10 +18,10 @@ CREATE OR REPLACE PACKAGE BODY alliance_jespresso AS
   BEGIN
     IF s IS NULL THEN alliance_security.fail(400,'COSTING_INPUT','Hoja de receta invalida.');END IF;
     alliance_security.keys_only(s,'version,responsible,date,code,quantity,workingDays,closingDays,monthlySales,operating,management,unforeseenPercent,factorPercent,capitalMode,capitalPercent,consumptionPercent,ivaPercent,source');
-    num(s,'version',1,1);short_text(s,'responsible',160);short_text(s,'date',10);short_text(s,'code',80);short_text(s,'source',160);
+    num(s,'version',1,2);IF s.get_number('version') NOT IN(1,2) THEN alliance_security.fail(400,'COSTING_INPUT','Version de hoja invalida.');END IF;short_text(s,'responsible',160);short_text(s,'date',10);short_text(s,'code',80);short_text(s,'source',160);
     IF s.get_string('date') IS NOT NULL AND (NOT REGEXP_LIKE(s.get_string('date'),'^[0-9]{4}-[0-9]{2}-[0-9]{2}$') OR VALIDATE_CONVERSION(s.get_string('date') AS DATE,'FXYYYY-MM-DD')=0) THEN alliance_security.fail(400,'COSTING_INPUT','Fecha de preparacion invalida.');END IF;
     num(s,'quantity',0.000001,1e12,TRUE);num(s,'workingDays',1,366);num(s,'closingDays',1,366);num(s,'monthlySales',0,1e12,TRUE);
-    num(s,'unforeseenPercent',0,100);num(s,'factorPercent',0,10000);num(s,'capitalPercent',0,100);num(s,'consumptionPercent',0,100);num(s,'ivaPercent',0,100);
+    num(s,'unforeseenPercent',0,100);num(s,'factorPercent',CASE WHEN s.get_number('version')=2 THEN 0.000001 ELSE 0 END,CASE WHEN s.get_number('version')=2 THEN 100 ELSE 10000 END);num(s,'capitalPercent',0,100);num(s,'consumptionPercent',0,100);num(s,'ivaPercent',0,100);
     IF s.get_string('capitalMode') IS NULL OR s.get_string('capitalMode') NOT IN('daily','manual') THEN alliance_security.fail(400,'COSTING_INPUT','Recuperacion de capital invalida.');END IF;
     FOR section IN 1..2 LOOP
       a:=s.get_array(CASE WHEN section=1 THEN 'operating' ELSE 'management' END);
@@ -63,7 +63,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_jespresso AS
     unforeseen:=batch*s.get_number('unforeseenPercent')/100;management:=batch*management_percent/100;preparation:=batch+unforeseen+management;cost:=preparation/r.get_number('output')+extras;
     daily_value:=monthly_fixed/s.get_number('workingDays');estimate:=daily_value*s.get_number('closingDays');
     IF s.get_string('capitalMode')='daily' THEN capital_percent:=CASE WHEN estimate>0 THEN daily_value/estimate*100 ELSE 0 END;ELSE capital_percent:=s.get_number('capitalPercent');END IF;
-    sale_base:=cost*s.get_number('factorPercent')/100;capital:=sale_base*capital_percent/100;consumption:=sale_base*s.get_number('consumptionPercent')/100;iva:=sale_base*s.get_number('ivaPercent')/100;final_price:=sale_base+capital+consumption+iva;
+    sale_base:=CASE WHEN s.get_number('version')=2 THEN cost/(s.get_number('factorPercent')/100) ELSE cost*s.get_number('factorPercent')/100 END;capital:=sale_base*capital_percent/100;consumption:=sale_base*s.get_number('consumptionPercent')/100;iva:=sale_base*s.get_number('ivaPercent')/100;final_price:=sale_base+capital+consumption+iva;
     price:=NVL(r.get_number('currentPrice'),final_price);
     IF price<=0 OR cost<=0 THEN alliance_security.fail(400,'COSTING_GOAL','Completa los costos y el factor de venta.');END IF;
     tax_rate:=(s.get_number('consumptionPercent')+s.get_number('ivaPercent'))/100;tax_amount:=price*tax_rate/(1+capital_percent/100+tax_rate);net:=price-tax_amount;profit:=net-cost;

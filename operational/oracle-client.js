@@ -8,6 +8,25 @@ window.OracleDb = (() => {
   const businessSlug = () => window.ALLIANCE_CONFIG.BUSINESS_SLUG || 'tc-alliance';
   const readRequests=new Map();
   let writeGeneration=0,authGeneration=0,preparedProducts=new Set(),pendingOnlineLogin,cachedSession=false;
+  const idleLimit=14*60*1000;
+  let idleTimer,idleIdentity='',idleExpired=false;
+  const idleKey=()=>context?'alliance-idle:'+base+':'+context.user.business_id+':'+context.user.id:'';
+  function clearIdle(){clearTimeout(idleTimer);idleTimer=undefined;idleIdentity='';}
+  function checkIdle(activity=false){
+    if(user()?.role!=='boss'){clearIdle();return true;}
+    const key=idleKey(),now=Date.now();let last=Number(browserStorage.getItem(key));
+    if(!Number.isFinite(last)||last<=0){last=now;browserStorage.setItem(key,String(last));}
+    if(now-last>=idleLimit){
+      if(!idleExpired){idleExpired=true;clearIdle();window.AllianceForms?.flush?.();void OracleDb.rpc('logout');location.reload();}
+      return false;
+    }
+    if(activity){last=now;browserStorage.setItem(key,String(last));}
+    idleIdentity=key;clearTimeout(idleTimer);idleTimer=setTimeout(()=>checkIdle(),Math.max(1,idleLimit-(now-last)));return true;
+  }
+  for(const type of ['pointerdown','pointermove','keydown','input','touchstart','wheel'])document.addEventListener(type,event=>{if(event.isTrusted&&context)checkIdle(true);},{passive:true,capture:true});
+  window.addEventListener('focus',()=>{if(context)checkIdle();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&context)checkIdle();});
+  window.addEventListener('storage',event=>{if(event.key===idleIdentity&&context)checkIdle();});
   const locationId = () => context?.locations.find(l => l.slug === branch && l.active)?.id;
   const uuid = () => {if(crypto.randomUUID)return crypto.randomUUID();const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;return [...bytes].map((b,i)=>([4,6,8,10].includes(i)?'-':'')+b.toString(16).padStart(2,'0')).join('');};
   document.addEventListener('DOMContentLoaded',()=>{
@@ -22,14 +41,15 @@ window.OracleDb = (() => {
     form.elements.username?.addEventListener('input',()=>window.AllianceAuthProof?.clear());
   });
   async function request(path, body = {}, retry = true, method = 'POST', selectedLocation) {
+    if(context&&!path.startsWith('/auth/')&&!checkIdle())throw Object.assign(new Error('La sesión se cerró tras 14 minutos de inactividad.'),{status:401});
     const generation=authGeneration,refreshAtStart=sessionStorage.getItem(refreshKey)||'';
     let response;try{response = await fetch(base + (location.protocol === 'file:' ? '/file/rpc' : '/rpc'), {
-      method: 'POST', credentials: 'omit', headers: {'Content-Type': 'application/json'},
+      method: 'POST', credentials: 'omit', cache:'no-store', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({method, path, body, access_token: access,
         refresh_token: ['/auth/refresh','/auth/logout'].includes(path)?refreshAtStart:undefined, location_id: selectedLocation || (path.startsWith('/auth/login')?branch:locationId() || '')}),
       keepalive: path === '/auth/logout', signal: AbortSignal.timeout(path==='/auth/refresh'?5000:path==='/assistant/chat'?90000:45000)
     });}catch(error){window.AllianceOffline?.connection(false);throw error;}window.AllianceOffline?.connection(response.ok);
-    if (!response.ok) throw new Error('servicio seguro no está disponible. Intenta nuevamente.');
+    if (!response.ok) throw Object.assign(new Error('El servidor respondió '+response.status+'. Intenta nuevamente.'),{status:response.status});
     const result = await response.json();
     if(generation!==authGeneration&&path!=='/auth/refresh')throw Object.assign(new Error('La sesión se cerró.'),{status:401});
     if (result.status === 401 && retry && !path.startsWith('/auth/')) {await renew(false); return request(path, body, false, method, selectedLocation);}
@@ -46,6 +66,7 @@ window.OracleDb = (() => {
     browserStorage.removeItem('tc-alliance-logged-out');
     if (!locationId()) throw new Error('Tu usuario no tiene acceso a esta sucursal.');
     browserStorage.setItem('alliance-selected-branch',locationId());
+    checkIdle();
     window.dispatchEvent(new CustomEvent('alliance-session-verified'));
     return user();
   }
@@ -55,7 +76,7 @@ window.OracleDb = (() => {
   async function renew(allowOffline=true) {
     // Resume only an active, encrypted, previously verified device session. Fresh
     // logins still wait for server validation; protected network calls await renewal.
-    if(allowOffline&&navigator.onLine&&!access&&!cachedSession&&!pendingOnlineLogin&&window.AllianceOffline){const generation=authGeneration,saved=await AllianceOffline.restoreContext();if(generation!==authGeneration)throw Object.assign(new Error('La sesión se cerró.'),{status:401});if(saved){cachedSession=true;context=saved.context;initialBootstrap=saved.bootstrap;preparedProducts=new Set(saved.bootstrap.preparedProductIds||[]);if(saved.refresh_token)sessionStorage.setItem(refreshKey,saved.refresh_token);void renew(false).catch(error=>{if(generation===authGeneration&&[401,403].includes(error.status)){void window.AllianceOfflineAuth?.logout(context);access='';context=undefined;sessionStorage.removeItem(refreshKey);browserStorage.removeItem('tc-alliance-session-view-v1');browserStorage.setItem('tc-alliance-logged-out','1');location.reload();}});return user();}}
+
 
     if(!navigator.onLine&&allowOffline&&window.AllianceOffline){const saved=await AllianceOffline.restoreContext();if(saved){cachedSession=true;context=saved.context;if(saved.refresh_token)sessionStorage.setItem(refreshKey,saved.refresh_token);initialBootstrap=saved.bootstrap;preparedProducts=new Set(saved.bootstrap.preparedProductIds||[]);return user();}throw new Error('Esta sucursal necesita una sesión reciente con conexión antes de trabajar sin internet.');}
 
@@ -64,17 +85,17 @@ window.OracleDb = (() => {
     if(!sessionStorage.getItem(refreshKey))throw new Error('Inicia sesión para continuar.');
     if (!renewal) {
       const generation=authGeneration;
-      const pending=request('/auth/refresh', {}, false).then(data=>{if(generation!==authGeneration){void revoke(data.access_token,data.refresh_token);throw Object.assign(new Error('La sesión se cerró.'),{status:401});}return apply(data);}).catch(async error=>{if(allowOffline&&generation===authGeneration&&(!error.status||error.status>=500)){const saved=await window.AllianceOffline?.restoreContext();if(saved){cachedSession=true;context=saved.context;initialBootstrap=saved.bootstrap;preparedProducts=new Set(saved.bootstrap.preparedProductIds||[]);return user();}}throw error;}).finally(()=>{if(renewal===pending)renewal=undefined;});
+      const pending=request('/auth/refresh', {}, false).then(data=>{if(generation!==authGeneration){void revoke(data.access_token,data.refresh_token);throw Object.assign(new Error('La sesión se cerró.'),{status:401});}return apply(data);}).catch(async error=>{if(allowOffline&&generation===authGeneration&&!error.status){const saved=await window.AllianceOffline?.restoreContext();if(saved){cachedSession=true;context=saved.context;initialBootstrap=saved.bootstrap;preparedProducts=new Set(saved.bootstrap.preparedProductIds||[]);return user();}}throw error;}).finally(()=>{if(renewal===pending)renewal=undefined;});
       renewal=pending;
     }
     return renewal;
   }
-  async function offlineLogin(payload){const cached=await AllianceOfflineAuth.login(businessSlug(),payload.username,payload.pin);cachedSession=true;context=cached.context;access='';if(!locationId())throw new Error('Esta cuenta no tiene acceso a la sucursal.');const bootstrap=await AllianceOffline.bootstrapFor(cached.context);if(!bootstrap)throw new Error('Abre esta sucursal con internet una vez para descargar sus datos.');initialBootstrap=bootstrap;preparedProducts=new Set(bootstrap.preparedProductIds||[]);if(cached.refresh_token)sessionStorage.setItem(refreshKey,cached.refresh_token);else sessionStorage.removeItem(refreshKey);pendingOnlineLogin=cached.requireOnlineLogin?{business_slug:businessSlug(),username:payload.username,password:payload.pin}:undefined;browserStorage.setItem('tc-alliance-session-view-v1',JSON.stringify({context,provider:'oracle-ords',validated_at:cached.verifiedAt}));browserStorage.removeItem('tc-alliance-logged-out');await AllianceOfflineAuth.activate(cached);return {token:'offline-session',user:user()};}
+  async function offlineLogin(payload){idleExpired=false;const cached=await AllianceOfflineAuth.login(businessSlug(),payload.username,payload.pin);cachedSession=true;context=cached.context;browserStorage.setItem(idleKey(),String(Date.now()));checkIdle();access='';if(!locationId())throw new Error('Esta cuenta no tiene acceso a la sucursal.');const bootstrap=await AllianceOffline.bootstrapFor(cached.context);if(!bootstrap)throw new Error('Abre esta sucursal con internet una vez para descargar sus datos.');initialBootstrap=bootstrap;preparedProducts=new Set(bootstrap.preparedProductIds||[]);if(cached.refresh_token)sessionStorage.setItem(refreshKey,cached.refresh_token);else sessionStorage.removeItem(refreshKey);pendingOnlineLogin=cached.requireOnlineLogin?{business_slug:businessSlug(),username:payload.username,password:payload.pin}:undefined;browserStorage.setItem('tc-alliance-session-view-v1',JSON.stringify({context,provider:'oracle-ords',validated_at:cached.verifiedAt}));browserStorage.removeItem('tc-alliance-logged-out');await AllianceOfflineAuth.activate(cached);return {token:'offline-session',user:user()};}
   function user() {
     if(!context)return null;
     const p = context?.permissions?.[locationId()] || [];
     const map = {dashboard:'home.read', service:'service.read', accounts:'accounts.read', tips:'sales.read', inventory:'inventory.read', costing:'inventory.read', materials:'inventory.read', movements:'movements.read', income:'sales.read', assistant:'assistant.read', menu:'tables.manage', brand:'brand.manage', users:'administration.manage',supplies:'supplies.read',kitchen:'kitchen.read',customers:'customers.read',cash:'cash.read'};
-    const owner = !!context.is_owner || p.includes('sales.manage'),roles=context.roles?.[locationId()]||[];
+    const roles=context.roles?.[locationId()]||[],owner=!!context.is_owner||roles.includes('OWNER')||roles.includes('BOSS')||p.includes('sales.manage');
     return {id:context.user.id, full_name:context.user.name, username:context.user.username,last_login_at:context.user.last_login_at,
       role:owner?'boss':roles.includes('WORKER')?'worker':roles.includes('ADMIN')||p.includes('administration.manage')?'admin':p.includes('kitchen.write')&&!p.includes('service.write')?'kitchen':p.some(c=>['sales.write','inventory.read','movements.read','brand.manage','products.write','sales.read'].includes(c))?'admin':'waiter', is_active:true, business_slug:context.user.business_slug,
       permissions:Object.keys(map).filter(k=>k==='users'||p.includes(map[k]))};
@@ -84,13 +105,14 @@ window.OracleDb = (() => {
     const isPublic = document.body.dataset.page !== 'admin';
     if (isPublic) return (await request('/pos/public', {action,payload,business_slug:context?.user?.business_slug || new URLSearchParams(location.search).get('business') || 'tc-alliance',branch_slug:branch,table_code:payload.table_access_code || tableCode})).value;
     if (!access&&!(cachedSession&&context&&!skipLocal)) await renew(!skipLocal);
+    if(!checkIdle())throw Object.assign(new Error('La sesión se cerró tras 14 minutos de inactividad.'),{status:401});
     if(!isPublic&&!skipLocal&&window.AllianceOffline?.canHandle(action,payload))return AllianceOffline.execute(action,payload,operationId,()=>pos(action,payload,operationId,true,metadata));
     const {fresh=false,...requestMetadata}=metadata;
     const body = {action, payload,...requestMetadata}; if(operationId) body.operation_id = operationId;
     const isRead=['ingredient_transfer_feed','stock_alert_feed','tips_snapshot','tips_source','customer_history','orders_revision','getAdminSnapshot','get_inventory','get_income_report','get_inventory_movements','costing_load','costing_product_load','operations_snapshot','operations_device','getEvents','status','remote_bootstrap','listChatMessages'].includes(action)||(action==='query'&&payload.op==='select');
     if(!isRead){writeGeneration++;readRequests.clear();try{return (await request('/pos',body)).value;}finally{writeGeneration++;readRequests.clear();}}
     const key=locationId()+':'+writeGeneration+':'+JSON.stringify(body);let entry=readRequests.get(key);
-    if(fresh||!entry||Date.now()-entry.at>1000){entry={at:Date.now(),promise:request('/pos',body).then(r=>r.value)};readRequests.set(key,entry);entry.promise.catch(()=>{if(readRequests.get(key)===entry)readRequests.delete(key);});if(readRequests.size>80)readRequests.delete(readRequests.keys().next().value);}
+    if(fresh||!entry){entry={at:Date.now(),promise:request('/pos',body).then(r=>r.value)};readRequests.set(key,entry);const release=()=>{if(readRequests.get(key)===entry)readRequests.delete(key);};entry.promise.then(release,release);if(readRequests.size>80)readRequests.delete(readRequests.keys().next().value);}
     return structuredClone(await entry.promise);
   }
   async function networkBatch(operations,expected){const same=()=>!expected||context?.user?.id===expected.user&&context?.user?.business_id===expected.business&&locationId()===expected.location;if(!same())throw new Error('La sesión cambió.');if(!access)await renew(false);if(!same())throw new Error('La sesión cambió.');writeGeneration++;readRequests.clear();try{return await request('/pos/batch',{operations});}finally{writeGeneration++;readRequests.clear();}}
@@ -171,9 +193,9 @@ window.OracleDb = (() => {
     channel,removeChannel:c=>c?.unsubscribe(),setAuthToken:()=>{},setTableAccess:(_id,code)=>{tableCode=code;},local,
     remote:(action,payload={},operationId,metadata={})=>pos(action==='bootstrap'?'remote_bootstrap':action,payload,operationId || (['customer_history','get_inventory','get_inventory_movements','get_income_report','status','bootstrap','costing_load','costing_product_load','operations_snapshot'].includes(action)?undefined:uuid()),false,metadata),
     rpc:(name,payload={})=>result(async()=>{
-      if(name==='login'){if(!navigator.onLine&&window.AllianceOfflineAuth)return offlineLogin(payload);try{const generation=authGeneration,credentials={business_slug:businessSlug(),username:payload.username,password:payload.pin};const data=await AllianceAuthProof.login((path,body)=>{if(generation!==authGeneration)throw Object.assign(new Error('La sesión se cerró.'),{status:401});return request(path,body,false);},credentials,branch);if(generation!==authGeneration){void revoke(data.access_token,data.refresh_token);throw Object.assign(new Error('La sesión se cerró.'),{status:401});}const current=apply(data);void window.AllianceOfflineAuth?.remember(payload.username,payload.pin,data);return {token:'oracle-session',user:current};}catch(error){if(window.AllianceOfflineAuth&&(!error.status||error.status>=500))return offlineLogin(payload);throw error;}}
-      if(name==='getCurrentUser')return await renew();
-      if(name==='logout'){window.dispatchEvent(new Event('alliance-logout'));window.AllianceForms?.flush?.();void window.AllianceOfflineAuth?.logout(context);pendingOnlineLogin=undefined;const token=access,refreshToken=sessionStorage.getItem(refreshKey)||'';authGeneration++;renewal=undefined;sessionStorage.removeItem(refreshKey);access='';context=undefined;readRequests.clear();browserStorage.removeItem('tc-alliance-session-view-v1');browserStorage.setItem('tc-alliance-logged-out','1');void revoke(token,refreshToken);return true;}
+      if(name==='login'){if(!navigator.onLine&&window.AllianceOfflineAuth)return offlineLogin(payload);try{const generation=authGeneration,credentials={business_slug:businessSlug(),username:payload.username,password:payload.pin};const data=await AllianceAuthProof.login((path,body)=>{if(generation!==authGeneration)throw Object.assign(new Error('La sesión se cerró.'),{status:401});return request(path,body,false);},credentials,branch);if(generation!==authGeneration){void revoke(data.access_token,data.refresh_token);throw Object.assign(new Error('La sesión se cerró.'),{status:401});}idleExpired=false;browserStorage.setItem('alliance-idle:'+base+':'+data.context.user.business_id+':'+data.context.user.id,String(Date.now()));const current=apply(data);void window.AllianceOfflineAuth?.remember(payload.username,payload.pin,data);return {token:'oracle-session',user:current};}catch(error){if(window.AllianceOfflineAuth&&!error.status)return offlineLogin(payload);throw error;}}
+      if(name==='getCurrentUser'){const current=await renew();return checkIdle()?current:null;}
+      if(name==='logout'){clearIdle();if(idleKey())browserStorage.removeItem(idleKey());window.dispatchEvent(new Event('alliance-logout'));window.AllianceForms?.flush?.();void window.AllianceOfflineAuth?.logout(context);pendingOnlineLogin=undefined;const token=access,refreshToken=sessionStorage.getItem(refreshKey)||'';authGeneration++;renewal=undefined;sessionStorage.removeItem(refreshKey);access='';context=undefined;readRequests.clear();browserStorage.removeItem('tc-alliance-session-view-v1');browserStorage.setItem('tc-alliance-logged-out','1');void revoke(token,refreshToken);return true;}
       if(name==='listUsers')return [user()];
       return pos(name==='getBootstrapData'?'bootstrap':name,payload);
     }), trackSection:section=>!navigator.onLine&&window.AllianceOffline?AllianceOffline.visit(section):access?request('/activity/visit',{section}):Promise.resolve(), user, locationId, permission

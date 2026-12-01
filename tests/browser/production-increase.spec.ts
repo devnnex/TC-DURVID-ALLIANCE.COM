@@ -1,0 +1,17 @@
+import {test,expect} from '@playwright/test';
+import {backend,ready,product,setOffline} from './helpers/operational-backend';
+
+test('GCOBARF aumenta el producto terminado con entrada proporcional, traslado y producción sin duplicar el lote',async({page,browser,context})=>{
+  const server=await backend(page);server.context.locations[0].slug='gcobarf';server.state.operations.seasonedVersion=1;server.state.stock[product].stock=10;
+  server.state.units.push({id:'g',dimension:'MASS',factor:1});
+  server.state.operations.ingredients=[{id:'raw',name:'Pollo',unit:'g',stage:'raw',quantity:1000,unitCost:10,minStock:0,revision:1},{id:'ali_raw_112680',sourceId:'raw',name:'Pollo',unit:'g',stage:'seasoned',quantity:200,unitCost:10,minStock:0,revision:1}];
+  server.state.operations.productions=[{id:'batch',recipeId:'batch',productId:product,output:10,transferred:10,cost:10000,parts:[{ingredientId:'ali_raw_112680',name:'Pollo',unit:'g',quantity:1000}]}];
+  await ready(page,'','gcobarf');await page.locator('.admin-sidebar [href="#inventory"]').click();if(await page.locator('[data-material-view=products]').count())await page.locator('[data-material-view=products]').click();
+  const row=page.locator('.inventory-row').filter({hasText:'Producto de prueba'});await row.getByRole('button',{name:'Aumentar capacidad',exact:true}).click();
+  const dialog=page.locator('#materialsDialog');await dialog.locator('[name=capacity]').fill('3');await expect(dialog.locator('[data-capacity-preview]')).toContainText('+300 g');await dialog.locator('[type=submit]').click();await expect(dialog).toBeHidden();await expect(row.locator('.inventory-stock-block strong')).toHaveText('13');
+  expect(server.state.stock[product].stock).toBe(13);expect(server.state.operations.ingredients.find((i:any)=>i.id==='raw').quantity).toBe(1000);expect(server.state.operations.ingredients.find((i:any)=>i.stage==='seasoned').quantity).toBe(200);expect(server.state.operations.productions[0].output).toBe(10);
+  await row.locator('[data-edit-inventory]').evaluate(el=>el.scrollIntoView({block:'center'}));await row.locator('[data-edit-inventory]').click();const form=page.locator('#inventoryForm');await form.locator('[name=stock]').fill('15');await form.locator('[type=submit]').click();await expect(page.locator('#inventoryDialog')).toBeHidden();await expect.poll(()=>server.state.stock[product].stock).toBe(15);
+  const otherContext=await browser.newContext({serviceWorkers:browser.browserType().name()==='webkit'?'block':'allow'});try{await server.attach(otherContext);const other=await otherContext.newPage();await ready(other,'','gcobarf');await other.locator('.admin-sidebar [href="#inventory"]').click();if(await other.locator('[data-material-view=products]').count())await other.locator('[data-material-view=products]').click();await expect(other.locator('.inventory-row').filter({hasText:'Producto de prueba'}).locator('.inventory-stock-block strong')).toHaveText('15');}finally{await otherContext.close();}
+  await setOffline(page,server,true);await row.getByRole('button',{name:'Aumentar capacidad',exact:true}).click();await dialog.locator('[name=capacity]').fill('1');await dialog.locator('[type=submit]').click();await expect(dialog).toBeHidden();await expect(row.locator('.inventory-stock-block strong')).toHaveText('16');expect(server.state.stock[product].stock).toBe(15);
+  await setOffline(page,server,false);await expect.poll(()=>server.state.stock[product].stock,{timeout:20000}).toBe(16);
+});

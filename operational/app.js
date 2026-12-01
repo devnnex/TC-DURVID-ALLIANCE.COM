@@ -939,7 +939,7 @@ const App = (() => {
     if(freshBootstrap){applyBootstrap(freshBootstrap);persistBootstrapCache();return true;}
     let hasCachedBootstrap = false;
     try {
-      hasCachedBootstrap = applyBootstrap(JSON.parse(BranchStorage.getItem(bootstrapCacheKey()) || "null"));
+      hasCachedBootstrap = (!navigator.onLine || OracleDb.isDemo) && applyBootstrap(JSON.parse(BranchStorage.getItem(bootstrapCacheKey()) || "null"));
     } catch (error) {
       hasCachedBootstrap = false;
     }
@@ -4218,7 +4218,7 @@ const App = (() => {
   };
 
   document.addEventListener('alliance-materials-updated', () => {
-    if (!recipeInventory() || !state.currentUser) return;
+    if (!state.currentUser) return;
     if ($('#consumptionDialog')?.open) renderConsumptionProductOptions($('#consumptionProductSearch')?.value || '');
     if (state.activeAdminSection === 'inventory') renderInventory();
   });
@@ -4450,7 +4450,7 @@ const App = (() => {
                 <span class="inventory-profit"><small>Utilidad</small><strong>${money(profit)}</strong><em>${margin.toLocaleString("es-CO", { maximumFractionDigits: 1 })}% margen</em></span>
               </div>
               <div class="inventory-row-actions">
-                <button class="ghost small inventory-adjust-trigger" type="button" data-inventory-adjust="${escapeHTML(item.id)}">${icon("package-plus", 16)} ${window.MaterialsPanel?.available(item.id)!=null&&['cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)?'Aumentar capacidad':'Unidades'}</button>
+                <button class="ghost small inventory-adjust-trigger" type="button" data-inventory-adjust="${escapeHTML(item.id)}">${icon("package-plus", 16)} ${window.MaterialsPanel?.capacityInfo(item.id)&&['gcobarf','cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)?'Aumentar capacidad':'Unidades'}</button>
                 <button class="icon-btn" type="button" data-edit-inventory="${escapeHTML(item.id)}" aria-label="Editar ${escapeHTML(item.name)}">${icon("pencil", 17)}</button>
                 <button class="icon-btn danger" type="button" data-delete-item="${escapeHTML(item.id)}" data-boss-only aria-label="Eliminar ${escapeHTML(item.name)}">${icon("trash-2", 17)}</button>
               </div>
@@ -4895,7 +4895,7 @@ const App = (() => {
     setCurrencyInputValue(form.cost_price, inventory.costPrice);
     setCurrencyInputValue(form.sale_price, Number(item.price || 0));
     form.stock.value = inventory.stock;
-    const capacity=['cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)?window.MaterialsPanel?.available(item.id):null;
+    const capacity=['gcobarf','cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)?window.MaterialsPanel?.capacityInfo(item.id)?.current:null;
     if(capacity!=null){const label=form.stock.closest('label');label.dataset.originalLabel||=label.firstChild.textContent;label.firstChild.textContent='Posibles preparaciones';form.stock.value=String(capacity);form.stock.min=String(capacity);form.stock.step='1';form.materialCapacity={productId:item.id,expectedCapacity:capacity};}
     form.min_stock.value = inventory.minStock;
     form.unit.value = inventory.unit;
@@ -5034,7 +5034,7 @@ const App = (() => {
     const name = form.product_name.value.trim();
     const costPrice = currencyInputNumber(form.cost_price);
     const salePrice = currencyInputNumber(form.sale_price);
-    const stock = form.materialCapacity||form.materialScope&&!form.materialScope.production&&['cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)?inventoryFor(state.items.find(i=>i.id===form.product_id.value)).stock:Number(form.stock.value || 0);
+    const stock = form.materialCapacity&&window.BRANCH_CONFIG?.slug==='gcobarf'&&window.MaterialsPanel?.available(form.product_id.value)==null?Number(form.stock.value || 0):form.materialCapacity||form.materialScope&&!form.materialScope.production&&['cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)?inventoryFor(state.items.find(i=>i.id===form.product_id.value)).stock:Number(form.stock.value || 0);
     const minStock = Number(form.min_stock.value || 0);
     if (!name || ![costPrice, salePrice, stock, minStock].every(Number.isFinite) || [costPrice, salePrice, stock, minStock].some((value) => value < 0)) {
       toast("Revisa nombre, precios y existencias antes de guardar.", "error", "invalid-inventory-product");
@@ -5134,7 +5134,7 @@ const App = (() => {
   };
 
   const openInventoryAdjustment = (id) => {
-    if(window.MaterialsPanel?.available(id)!=null){if(['cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug))void MaterialsPanel.capacityDialog(id);else MaterialsPanel.open();return;}
+    if(window.MaterialsPanel?.capacityInfo(id)){if(['gcobarf','cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug))void MaterialsPanel.capacityDialog(id);else MaterialsPanel.open();return;}
     const item = state.items.find((entry) => entry.id === id);
     const form = $("#inventoryAdjustForm");
     if (!item || !form) return;

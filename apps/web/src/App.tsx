@@ -19,6 +19,7 @@ import { ConnectionStatus, useInstallation } from './ConnectionStatus';
 type SessionView={context:Context;provider:string;validated_at:number};
 const storageKey='tc-alliance-session-view-v1';
 const browserStorage=(globalThis as unknown as {AllianceBrowserStorage:Pick<Storage,'getItem'|'setItem'|'removeItem'>}).AllianceBrowserStorage;
+const idleStorageKey=(context:Context)=>'alliance-idle:'+(window.ALLIANCE_CONFIG?.API_URL||'/api/v1').replace(/\/$/,'')+':'+context.user.business_id+':'+context.user.id;
 const message=(e:unknown)=>e instanceof Error?e.message:'No se pudo completar la operación.';
 const when=(value?:string)=>value?new Intl.DateTimeFormat('es-CO',{timeZone:'America/Bogota',hour:'numeric',minute:'2-digit',day:'2-digit',month:'short'}).format(new Date(value)):'Aún sin conexión central';
 
@@ -39,15 +40,29 @@ export function App(){
         if(browserStorage.getItem('tc-alliance-logged-out'))return;
         let cached:SessionView|undefined;try{cached=JSON.parse(browserStorage.getItem(storageKey)||'null')||undefined;}catch{browserStorage.removeItem(storageKey);}
         if(cached?.provider==='local-demo'){if(alive)setSession({...cached,context:demoContext});return;}
-        if(cached&&Date.now()-cached.validated_at<86400000){if(alive)setSession(cached);}
+        if(!navigator.onLine&&cached&&Date.now()-cached.validated_at<86400000){if(alive)setSession(cached);}
         if(navigator.onLine){try{const result=await refresh();if(alive)apply(result);}catch(e){if(e instanceof HttpError&&e.status===401&&alive){setSession(undefined);browserStorage.removeItem(storageKey);}}}
       }finally{if(alive)setLoading(false);}
     };void restore();return()=>{alive=false;};
   },[]);
   const demo=()=>{window.location.href='../negocios/cocteleria/admin.html?demo=1';};
   const logout=async()=>{if(session?.provider==='local-demo'){window.location.href='../index.html';return;}logoutSession();browserStorage.removeItem(storageKey);browserStorage.setItem('tc-alliance-logged-out','1');setSession(undefined);navigate('/');};
+  const chief=!!session&&(!!session.context.is_owner||Object.values(session.context.roles||{}).some(roles=>roles.some(role=>role==='OWNER'||role==='BOSS')));
+  useEffect(()=>{
+    if(!session||session.provider==='local-demo'||!chief)return;
+    const key=idleStorageKey(session.context),limit=14*60*1000;let timer:ReturnType<typeof setTimeout>,expired=false;
+    const check=(activity=false)=>{
+      const now=Date.now();let last=Number(browserStorage.getItem(key));if(!last){last=now;browserStorage.setItem(key,String(last));}
+      if(now-last>=limit){if(!expired){expired=true;logoutSession();browserStorage.removeItem(key);browserStorage.removeItem(storageKey);browserStorage.setItem('tc-alliance-logged-out','1');setSession(undefined);navigate('/',{replace:true});}return;}
+      if(activity){last=now;browserStorage.setItem(key,String(last));}clearTimeout(timer);timer=setTimeout(()=>check(),Math.max(1,limit-(now-last)));
+    };
+    const activity=(event:Event)=>{if(event.isTrusted)check(true);},resume=()=>{if(!document.hidden)check();},storage=(event:StorageEvent)=>{if(event.key===key)check();};
+    const events=['pointerdown','pointermove','keydown','input','touchstart','wheel'];for(const type of events)document.addEventListener(type,activity,{passive:true,capture:true});
+    document.addEventListener('visibilitychange',resume);window.addEventListener('focus',resume);window.addEventListener('storage',storage);check();
+    return()=>{clearTimeout(timer);for(const type of events)document.removeEventListener(type,activity,true);document.removeEventListener('visibilitychange',resume);window.removeEventListener('focus',resume);window.removeEventListener('storage',storage);};
+  },[session?.context.user.id,session?.context.user.business_id,session?.provider,chief]);
   if(loading)return <div className="splash"><Sparkles size={32}/><span>Abriendo tu espacio…</span></div>;
-  if(!session)return <Routes><Route path="/setup" element={<SetupPage/>}/><Route path="*" element={<LoginPage onLogin={apply} onDemo={demo}/>}/></Routes>;
+  if(!session)return <Routes><Route path="/setup" element={<SetupPage/>}/><Route path="*" element={<LoginPage onLogin={result=>{browserStorage.setItem(idleStorageKey(result.context),String(Date.now()));apply(result);}} onDemo={demo}/>}/></Routes>;
   if(session.provider==='oracle-ords'||session.provider==='local-demo')return <AdministrationCentre session={session} onLogout={logout} onContext={context=>{const next={...session,context,validated_at:Date.now()};setSession(next);browserStorage.setItem(storageKey,JSON.stringify(next));}}/>;
   return <Workspace session={session} onLogout={logout} onContext={context=>{const s={...session,context,validated_at:Date.now()};setSession(s);browserStorage.setItem(storageKey,JSON.stringify(s));}}/>;
 }
