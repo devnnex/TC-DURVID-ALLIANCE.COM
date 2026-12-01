@@ -10,6 +10,14 @@ const link={productId:'product',recipeId:'recipe',revision:1,salePortions:1,mapp
 function ready(){let s=apply(initial(),'materials_link',link);for(const [id,unit]of [['raw-tartara','g'],['raw-milk','ml']])s=apply(s,'materials_adjust',{ingredientId:id,quantity:1000,unit,kind:'in',totalCost:10000,reason:'Abastecer'});return s;}
 
 describe('Existencias necesarias al costear una receta',()=>{
+  it('editar una receta no reprocesa vinculos de productos retirados del menu',()=>{
+    const s=ready(),orphan={...structuredClone(s.operations.recipes[0]),id:'deleted',productId:'deleted',recipeId:'retired'};
+    s.operations.recipes.push(orphan);s.costing.model.recipes.push({...structuredClone(s.costing.model.recipes[0]),id:'retired'});
+    const before=structuredClone(s.costing.model),materials=structuredClone(s.operations.ingredients);
+    s.costing.model.recipes.find((r:any)=>r.id==='retired').lines[0].processing={clean:10,thaw:0,cook:0};
+    expect(()=>M.syncProcessing(s,before,actor)).not.toThrow();expect(s.operations.recipes.find((r:any)=>r.productId==='deleted')).toEqual(orphan);expect(s.operations.ingredients).toEqual(materials);
+    expect(()=>apply(s,'materials_link',{...link,productId:'deleted'})).toThrow('Producto no disponible.');
+  });
   it('vacía sin eliminar recetas ni costos, y permite repetir el abastecimiento inicial',()=>{
     ctx.BRANCH_CONFIG={slug:'cafeteria'};try{let s=apply(initial(),'materials_link',{...link,supplyRecipe:true});expect(M.portions(s,'product')).toBe(8);const costs=s.operations.ingredients.map((i:any)=>i.unitCost);
       expect(s.movements[0]).toMatchObject({type:'CAPACIDAD_RECETA',delta:0,capacityAfter:8});const original=structuredClone(s.movements[0]);

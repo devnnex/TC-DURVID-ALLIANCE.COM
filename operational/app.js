@@ -4990,7 +4990,7 @@ const App = (() => {
     note.className = 'inventory-costing-note wide';
     note.setAttribute('role', 'status');
     const title = document.createElement('strong');
-    title.textContent = existing ? 'Este producto ya está en tu inventario' : 'Tu producto ya está completado';
+    title.textContent = existing ? (compactCosted?'Este producto ya está en tu menú digital':'Este producto ya está en tu inventario') : 'Tu producto ya está completado';
     const detail = document.createElement('p');
     detail.textContent = existing ? 'Actualizamos el costo y el precio en esta ficha. Conservamos las existencias y el stock mínimo: revísalos y guarda para confirmar.' : 'Trajimos el nombre, las siglas, la categoría, el costo por producto y el precio de venta. Solo escribe la existencia actual y el stock mínimo; puedes usar 0.';
     if (fromIngredients) detail.textContent = 'Revisa el precio de venta y el stock mínimo. Los ingredientes necesarios se completarán en la macro al guardar.';
@@ -5022,7 +5022,7 @@ const App = (() => {
     details.append(toggle, fields, explanation);
     grid.prepend(note);
     $('#inventoryLiveCalculation').before(details);
-    $('#inventoryFormTitle').textContent = existing ? 'Actualizar desde costeo' : 'Agregar desde costeo';
+    $('#inventoryFormTitle').textContent = compactCosted ? (existing?'Actualizar en el menú digital':'Agregar al menú digital') : (existing?'Actualizar desde costeo':'Agregar desde costeo');
     renderInventoryLiveCalculation();
     if (!$('#inventoryDialog').open) $('#inventoryDialog').showModal();
     requestAnimationFrame(() => {const target=compactCosted&&fromIngredients?$('#inventoryFormTitle'):fromIngredients?form.min_stock:form.stock;if(compactCosted&&fromIngredients){target.tabIndex=-1;grid.scrollTop=0;}target.focus({preventScroll:true});});

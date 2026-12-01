@@ -176,7 +176,7 @@ globalThis.AllianceMaterialsEngine=(()=>{
   }
   function syncProcessing(state,oldModel,actor){
     if(!oldModel)return;
-    for(const linked of [...state.operations.recipes].filter(r=>r.managed)){
+    for(const linked of [...state.operations.recipes].filter(r=>r.managed&&state.docs.menu_items.some(item=>item.id===r.productId))){
       const before=oldModel.recipes.find(r=>r.id===linked.recipeId),after=state.costing.model.recipes.find(r=>r.id===linked.recipeId);
       if(!before||!after||state.operations.productions?.some(p=>p.recipeId===after.id))continue;
       const key=r=>JSON.stringify(r.lines.filter(l=>l.processing||l.initialQuantity!==undefined).map(l=>({ingredientId:l.ingredientId,...(l.initialQuantity!==undefined?{initialQuantity:l.initialQuantity,quantity:l.quantity,unit:l.unit}:{}),...(l.processing?{processing:l.processing}:{})})));

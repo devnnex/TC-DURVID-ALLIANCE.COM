@@ -33,7 +33,7 @@ test('costeo a inventario verifica insumos, comparte la macro y permite abastece
   await page.context().setOffline(true);await page.goto(pathToFileURL(resolve('negocios/cocteleria/admin.html')).href+'?demo=1#costing');
   await expect(page.locator('#costingReload')).toBeEnabled();
   await page.getByRole('button',{name:'Recetas del Excel',exact:true}).click();await page.locator('[data-j-template="excel-1"]').click();
-  await page.getByRole('button',{name:'Agregar al inventario',exact:true}).click();const f=page.locator('#inventoryForm');
+  await page.getByRole('button',{name:'Agregar al menú digital',exact:true}).click();const f=page.locator('#inventoryForm');
   await expect(f.locator('[data-material-map]')).toHaveCount(9);
   await f.locator('button[type=submit]').click();await expect(page.locator('#inventoryDialog')).toBeVisible();
   await expect(f.locator('[data-material-inventory-status]')).toContainText('Abastece la macro');

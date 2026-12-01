@@ -304,7 +304,7 @@ window.CostingPanel = (() => {
   }
   function inventoryButton(recipeId='',eligible=true){
     if(practice||!OracleDb.permission('inventory.write')||!OracleDb.permission('products.write'))return '';
-    return '<button type="button" class="primary" data-costing-inventory="'+esc(recipeId)+'" data-inventory-eligible="'+eligible+'" '+(eligible?'':'disabled')+'>Agregar al inventario</button>';
+    return '<button type="button" class="primary" data-costing-inventory="'+esc(recipeId)+'" data-inventory-eligible="'+eligible+'" '+(eligible?'':'disabled')+'>'+(['cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)?'Agregar al menú digital':'Agregar al inventario')+'</button>';
   }
   async function addToInventory(recipeId){
     if(busy||practice||(!recipeId&&livePending)||!loaded)return;

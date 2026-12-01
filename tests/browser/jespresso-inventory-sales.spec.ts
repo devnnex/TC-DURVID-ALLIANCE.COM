@@ -58,7 +58,7 @@ for(const branch of ['cafeteria','cocteleria'])test(`inventario y dos recetas co
   await expect(page.locator('[data-j-select]')).toBeVisible();
   for(const id of ['primera','segunda']){
     await page.locator('[data-j-select]').selectOption(id);
-    await page.getByRole('button',{name:'Agregar al inventario',exact:true}).click();
+    await page.getByRole('button',{name:'Agregar al menú digital',exact:true}).click();
     await expect(page.locator('#inventoryDialog')).toBeVisible();
     const form=page.locator('#inventoryForm');
     await expect(form.locator('[name=stock]')).toBeHidden();
@@ -118,7 +118,7 @@ for(const branch of ['cafeteria','cocteleria'])test(`inventario y dos recetas co
   await page.locator('[data-j-path="lines.0.unit"]').selectOption('ml');
   await page.locator('[data-j-path="lines.0.quantity"]').fill('80');
   await page.locator('[data-j-ingredient=purchasePrice]').fill('4000');
-  await page.getByRole('button',{name:'Agregar al inventario',exact:true}).click();
+  await page.getByRole('button',{name:'Agregar al menú digital',exact:true}).click();
   const futureForm=page.locator('#inventoryForm');
   await expect(futureForm.locator('[data-material-map]')).toHaveValue('milk');
   await expect(futureForm.locator('[data-material-inventory-status]')).toContainText('7 unidades disponibles');

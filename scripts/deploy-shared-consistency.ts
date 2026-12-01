@@ -2,7 +2,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {executeSql} from './ords-sql.js';
 
 // Compile the selected packages without migrating or rewriting business data.
-const packages=process.argv.includes('--costing-purchases')?[['ALLIANCE_PRODUCTION','production_spec.sql'],['ALLIANCE_PRODUCTION','production.sql'],['ALLIANCE_COSTING','costing.sql'],['ALLIANCE_OPERATIONS_COMMANDS','operations_commands.sql']]:[['ALLIANCE_JESPRESSO','jespresso.sql'],['ALLIANCE_MATERIALS','materials.sql']];
+const packages=process.argv.includes('--publication')?[['ALLIANCE_MATERIALS','materials.sql']]:process.argv.includes('--costing-purchases')?[['ALLIANCE_PRODUCTION','production_spec.sql'],['ALLIANCE_PRODUCTION','production.sql'],['ALLIANCE_COSTING','costing.sql'],['ALLIANCE_OPERATIONS_COMMANDS','operations_commands.sql']]:[['ALLIANCE_JESPRESSO','jespresso.sql'],['ALLIANCE_MATERIALS','materials.sql']];
 const backup=new URL('../.tools/shared-consistency-backup/'+new Date().toISOString().replace(/[:.]/g,'-')+'/',import.meta.url);
 const rows=async(sql:string)=>(await executeSql(sql)).flatMap(item=>item.resultSet?.items||[]) as Record<string,any>[];
 if(!process.argv.includes('--apply'))throw Error('Usa --apply para compilar los paquetes revisados.');
