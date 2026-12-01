@@ -12,6 +12,10 @@ if(publicApiUrl){
   const file=new URL('api-config.js',out),original=await readFile(file,'utf8');
   await writeFile(file,original.replace(/^const API_URL = .*;$/m,`const API_URL = ${JSON.stringify(value)};`));
 }
+// Retire the former /admin/ offline worker while retaining its registration/update contract.
+// This minimal worker replaces any installed Workbox cache and always uses the network.
+const onlineAdminWorker=`self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith('workbox-'))await caches.delete(key);await self.clients.claim();})()));self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(new Request(e.request,{cache:'no-store'})));});`;
+await writeFile(new URL('admin/sw.js',out),onlineAdminWorker);
 // Every public build changes the worker version when its application files change.
 const workerFile=new URL('service-worker.js',out),worker=await readFile(workerFile,'utf8');const fingerprint=createHash('sha256');fingerprint.update(worker.replace(/const BUILD_VERSION='[^']*';/,"const BUILD_VERSION='build';"));
 async function hashFolder(folder:URL,prefix=''){for(const entry of (await readdir(folder,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){const path=prefix+entry.name,url=new URL(entry.name+(entry.isDirectory()?'/':''),folder);if(entry.isDirectory())await hashFolder(url,path+'/');else if(path!=='service-worker.js'){fingerprint.update(path);fingerprint.update(await readFile(url));}}}

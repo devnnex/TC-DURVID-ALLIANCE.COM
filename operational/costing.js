@@ -464,8 +464,14 @@ window.CostingPanel = (() => {
     document.querySelector('#costingSave').textContent=practice?'Guardar práctica':OracleDb.isDemo?'Guardar demostración':'Guardar';
     document.querySelector('#costingReload').textContent=practice?'Reiniciar práctica':'Recargar';
   }
-  const refreshConfirmed=()=>{if(!OracleDb.isDemo&&navigator.onLine&&!document.hidden&&document.querySelector('#costing')?.classList.contains('section-active')&&loaded&&!dirty&&!currentState?.dirty&&!busy&&!viewing&&!practice&&!root()?.querySelector('dialog[open],form[data-draft-dirty],input:focus,select:focus,textarea:focus'))void load(true);};
+  let checkingSharedCosting=false;
+  const canRefreshConfirmed=()=>!OracleDb.isDemo&&navigator.onLine&&!document.hidden&&document.querySelector('#costing')?.classList.contains('section-active')&&loaded&&!dirty&&!currentState?.dirty&&!busy&&!viewing&&!practice&&!root()?.contains(document.activeElement)&&!root()?.querySelector('dialog[open],form[data-draft-dirty]');
+  async function refreshConfirmed(){
+    if(checkingSharedCosting||!canRefreshConfirmed())return;checkingSharedCosting=true;const baseRevision=revision,user=OracleDb.user()?.id;
+    try{const saved=await OracleDb.remote('costing_load');if(!canRefreshConfirmed()||revision!==baseRevision||OracleDb.user()?.id!==user)return;if(saved?.revision===revision&&JSON.stringify(saved.model)===JSON.stringify(confirmedModel))return;await load(true);}catch{/* Keep the confirmed sheet and its current controls on a failed background read. */}finally{checkingSharedCosting=false;}
+  }
   window.addEventListener('online',refreshConfirmed);document.addEventListener('visibilitychange',refreshConfirmed);document.addEventListener('alliance-shared-changed',refreshConfirmed);
+  document.addEventListener('focusout',event=>{if(root()?.contains(event.target)&&!root()?.contains(event.relatedTarget))void refreshConfirmed();});
   function mount(){if(!root())return;if(window.GcoStaff?.restricted()){void GcoStaff.mount();return;}document.querySelector('#costingSave').textContent=OracleDb.isDemo?'Guardar demostración':'Guardar en tu cuenta';document.querySelector('#costingSave').onclick=()=>save({recordProduction:isGcobarf()});document.querySelector('#costingReload').onclick=async()=>{if(practice){resetPractice();return;}if(!dirty||await AllianceDialogs.confirm('¿Recargar los datos confirmados y descartar el borrador?'))void load(true,{discardDraft:true});};document.querySelector('#costingExcel').onclick=excel;render();void load(loaded&&!dirty&&!OracleDb.isDemo);}
   return {mount};
 })();

@@ -165,11 +165,14 @@ html[data-appearance="dark"] .table-manager-row.is-selected{border-color:color-m
 html[data-appearance="dark"] .table-manager-row .qr-table-checkbox span{border:2px solid var(--night-line);background:var(--night-surface)}
 html[data-appearance="dark"] .table-manager-row .qr-table-checkbox input:checked + span{color:var(--night-text);background:var(--night-accent)!important;color:#111820!important}
 html[data-appearance="dark"] .toast.error{border-color:var(--night-danger);color:var(--night-text)}
-html[data-appearance="dark"] .system-modal{color:var(--night-text);background:color-mix(in srgb,var(--night-surface) 96%,transparent);border:1px solid var(--night-line)}
-html[data-appearance="dark"] .system-modal.error{border-color:var(--night-danger)}
+html[data-appearance="dark"] .system-modal{color:var(--night-text);background:color-mix(in srgb,var(--night-surface) 96%,transparent);border:1px solid var(--night-line);border-left:3px solid var(--night-success)}
+html[data-appearance="dark"] .system-modal.error{border-color:var(--night-danger);border-left-color:var(--night-danger)}
 html[data-appearance="dark"] .system-modal-icon{color:var(--night-success);background:var(--night-success-bg)}
 html[data-appearance="dark"] .system-modal.error .system-modal-icon{color:var(--night-danger);background:var(--night-danger-bg)}
 html[data-appearance="dark"] .system-modal p{color:var(--night-muted)}
+html[data-appearance="dark"] .system-modal-dismiss:hover{background:color-mix(in srgb,var(--night-info-bg) 8.63%,transparent)}
+html[data-appearance="dark"] :is(.op-status.is-error, .op-dialog-status, .cost-form-feedback.cost-error, #costingStatus.cost-error):not(:empty){border:1px solid var(--night-line);border-inline-start:3px solid var(--night-danger);background:linear-gradient(110deg, var(--night-surface), var(--night-surface));color:var(--night-danger)}
+html[data-appearance="dark"][data-appearance="dark"] :is(.op-status.is-error, .op-dialog-status, .cost-form-feedback.cost-error, #costingStatus.cost-error):not(:empty){color:var(--night-danger, var(--night-danger));border-color:var(--night-line, var(--night-line))}
 html[data-appearance="dark"] .admin-sidebar{color:var(--night-text)}
 html[data-appearance="dark"] .admin-sidebar a,html[data-appearance="dark"] .admin-sidebar .brand-lockup span:last-child{color:var(--night-muted)}
 html[data-appearance="dark"] .admin-sidebar a:hover{color:var(--night-text);background:color-mix(in srgb,var(--night-surface) 8%,transparent)}
@@ -1098,6 +1101,24 @@ html[data-appearance="dark"] .jespresso-panel .danger{color:var(--night-danger);
 html[data-appearance="dark"] .jr-readable-units .jr-expense-remove{color:var(--night-danger)}
 html[data-appearance="dark"] .jr-readable-units .jr-expense-remove:hover{background:var(--night-danger-bg)}
 html[data-appearance="dark"] .jr-readable-units .jr-expense-remove:focus-visible{outline:2px solid var(--night-danger)}
+html[data-appearance="dark"] .jr-management-info summary{border:1px solid var(--night-line);color:var(--night-text);background:var(--night-surface)}
+html[data-appearance="dark"] .jr-management-info>div{border:1px solid var(--night-line);background:var(--night-surface);color:var(--night-text)}
+html[data-appearance="dark"] .cost-plan-panel{color:var(--night-text)}
+html[data-appearance="dark"] .cp-heading p,html[data-appearance="dark"] .cp-card header p,html[data-appearance="dark"] .cp-footnote,html[data-appearance="dark"] .cp-reference small,html[data-appearance="dark"] .cp-actions small{color:var(--night-muted)}
+html[data-appearance="dark"] .cp-heading button,html[data-appearance="dark"] .cp-card>button{border:1px solid var(--night-line);background:var(--night-raised);color:var(--night-text)}
+html[data-appearance="dark"] .cost-plan-panel [data-cp-status].is-error{color:var(--night-danger)}
+html[data-appearance="dark"] .cp-select select{border:1px solid var(--night-line);background:var(--night-surface);color:var(--night-text)}
+html[data-appearance="dark"] .cp-kpis article,html[data-appearance="dark"] .cp-comparison>div,html[data-appearance="dark"] .cp-card{background:var(--night-surface);border:1px solid var(--night-line)}
+html[data-appearance="dark"] .cp-kpis article:first-child{color:var(--night-text);border-color:var(--night-line)}
+html[data-appearance="dark"] .cp-kpis small,html[data-appearance="dark"] .cp-comparison small{color:var(--night-muted)}
+html[data-appearance="dark"] .cp-kpis article:first-child small{color:var(--night-text)}
+html[data-appearance="dark"] .cp-card header{border-bottom:1px solid var(--night-line)}
+html[data-appearance="dark"] .cp-expense{border-bottom:1px solid var(--night-line)}
+html[data-appearance="dark"] .cost-plan-panel input{border:1px solid var(--night-line);color:var(--night-text);background:var(--night-surface)}
+html[data-appearance="dark"] .cp-expense label,html[data-appearance="dark"] .cp-days label,html[data-appearance="dark"] .cp-reference{color:var(--night-muted)}
+html[data-appearance="dark"] .cp-expense>button{color:var(--night-danger)}
+html[data-appearance="dark"] .cp-management li,html[data-appearance="dark"] .cp-management-total{border-bottom:1px solid var(--night-line)}
+html[data-appearance="dark"] .cp-management-total{color:var(--night-text)}
 @keyframes alliance-night-material-focus{50%{background:var(--night-success-bg);box-shadow:0 0 0 8px #25b87926}}
 html[data-appearance="dark"] .materials-green{background:var(--night-raised);color:var(--night-success);border:1px solid var(--night-line)}
 html[data-appearance="dark"] .materials-head p{color:var(--night-muted)}

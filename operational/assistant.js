@@ -28,6 +28,7 @@
   if (branch === 'gcobarf') host.setAttribute('data-theme', 'blue');
   const $ = selector => shadow.querySelector(selector);
   const panel = $('.panel'), launcher = $('.launcher'), log = $('.conversation'), welcome = $('.welcome'), input = $('textarea');
+  launcher.title = 'Abrir Olivia';
   $('.business').textContent = window.BRANCH_CONFIG.name;
   let messages = [], busy = false, generation = 0, session = '', lastFailed = false, topicSignature = '';
   const labels = {dashboard:'Inicio', accounts:'Cuentas', tips:'Propinas', inventory:branch === 'gcobarf'?'Macro de insumos':'Menú Digital', materials:'Macro de Insumos', costing:'Costo de productos', movements:'Movimientos', income:'Ventas', menu:'Mesas y QR', users:'Usuarios', brand:'Marca', customers:branch === 'gcobarf'?'Clientes y cartera':'CRM clientes', supplies:'Compras y proveedores', kitchen:'Cocina y comandas', cash:'Caja'};

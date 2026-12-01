@@ -16,6 +16,7 @@ export function logoutSession(){
   setAccess('');
 }
 async function fetchServer(path:string,options:RequestInit):Promise<Response>{
+  if(typeof navigator!=='undefined'&&navigator.onLine===false&&path!=='/api/v1/auth/logout')throw new HttpError(503,'Esta versión funciona en línea. Recupera la conexión para continuar.');
   const base=typeof window==='undefined'?'/api/v1':apiBaseUrl(window.ALLIANCE_CONFIG?.API_URL,window.location);
   try{return base.includes('/ords/')?await fetchOrds(base,path,options):await fetch(base+path.replace(/^\/api\/v1/,''),options);}catch(e){if(options.signal?.aborted||e instanceof DOMException&&['TimeoutError','AbortError'].includes(e.name))throw new HttpError(504,'La conexión tardó demasiado. Intenta nuevamente.');throw new HttpError(503,'No pudimos conectar con tu espacio. Comprueba tu conexión y vuelve a intentar.');}
 }

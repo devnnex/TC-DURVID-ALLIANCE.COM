@@ -11,11 +11,11 @@ function worker(){
   return {stores,caches,set:(value:Response|Error)=>response=value,calls:()=>calls,async asset(version:string){let promise:any;const request=new Request('https://example.test/operational/app.js?v='+version);Object.defineProperty(request,'destination',{value:'script'});events.fetch({request,respondWith:(value:any)=>promise=value});return await promise as Response;},async activate(){let promise:any;events.activate({waitUntil:(value:any)=>promise=value});await promise;}};
 }
 
-it('consulta código por red aun con la misma versión y conserva una sola copia para desconexiones',async()=>{
+it('consulta código por red aun con la misma versión y no conserva copias offline',async()=>{
   const w=worker();w.set(new Response('nueva'));const first=await w.asset('v1');expect(await first.text()).toBe('nueva');
   w.set(new Response('actual'));expect(await (await w.asset('v2')).text()).toBe('actual');expect(w.calls()).toBe(2);
-  const assets=[...w.stores.values()].flatMap(store=>[...store.keys()]);expect(assets).toEqual(['https://example.test/operational/app.js']);
-  w.set(new TypeError('Network unavailable'));expect(await (await w.asset('v3')).text()).toBe('actual');
+  const assets=[...w.stores.values()].flatMap(store=>[...store.keys()]);expect(assets).toEqual([]);
+  w.set(new TypeError('Network unavailable'));await expect(w.asset('v3')).rejects.toThrow('Network unavailable');
 });
 
 it('un error HTTP no se oculta con una versión anterior y elimina las cachés públicas obsoletas',async()=>{

@@ -4,18 +4,22 @@ globalThis.AllianceOperationsEngine=(()=>{
   const empty=()=>Object.fromEntries([...collections.map(k=>[k,[]]),['settings',{cashRequired:false,allowNegative:false}]]);
   const clone=v=>structuredClone(v),money=n=>Math.round(n*100)/100;
   const materialName=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
+  const purchaseStockEnabled=()=>['gcobarf','cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug);
   function purchaseStock(s,previous,row,selected,units,meta){
     const before=previous?.stockReceipt;let target;
+    // Older records were expense-only. Editing them must not receive the same purchase again.
+    if(previous&&!before)return;
     if(row){
       if(row.quantityText!==undefined)fail('Elige una unidad y una cantidad numérica para ingresar la compra a la macro.');
       const compatible=i=>{try{convert(1,row.unit,i.unit,units);return true;}catch{return false;}};
-      if(selected){target=s.ingredients.find(i=>i.id===selected&&!i.archived&&i.stage!=='seasoned');if(!target||!compatible(target))fail('Selecciona un insumo crudo disponible con una unidad compatible.');}
-      else{const matches=s.ingredients.filter(i=>!i.archived&&i.stage!=='seasoned'&&materialName(i.name)===materialName(row.name)&&compatible(i));if(matches.length>1)fail('Hay varios insumos con ese nombre. Selecciona el que recibirá la compra.');target=matches[0];}
-      if(!target){target={id:'buy_'+row.id,name:row.name,unit:row.unit,quantity:0,unitCost:0,minStock:0,revision:1,stage:'raw'};if(target.id.length>80)target.id=target.id.slice(0,80);if(s.ingredients.some(i=>i.id===target.id))fail('El insumo de esta compra está retirado o cambió. Selecciona otro insumo.');s.ingredients.push(target);}
+      if(!selected&&before&&materialName(previous.name)===materialName(row.name))target=s.ingredients.find(i=>i.id===before.ingredientId&&compatible(i));
+      if(selected){target=s.ingredients.find(i=>i.id===selected&&i.stage!=='seasoned'&&(!i.archived||i.id===before?.ingredientId));if(!target||!compatible(target))fail('Selecciona un insumo crudo disponible con una unidad compatible.');}
+      else if(!target){const matches=s.ingredients.filter(i=>!i.archived&&i.stage!=='seasoned'&&materialName(i.name)===materialName(row.name)&&compatible(i));if(matches.length>1)fail('Hay varios insumos con ese nombre. Selecciona el que recibirá la compra.');target=matches[0];}
+      if(!target){target={id:'buy_'+row.id,name:row.name,unit:row.unit,quantity:0,unitCost:0,minStock:0,revision:1,stage:'raw'};if(target.id.length>80)target.id=target.id.slice(0,80);if(s.ingredients.some(i=>i.id===target.id))target.id=('buy_'+meta.id).slice(0,80);s.ingredients.push(target);}
       row.stockReceipt={ingredientId:target.id,quantity:convert(row.quantity,row.unit,target.unit,units),unit:target.unit,total:row.total};
     }
-    const changes=new Map();for(const [receipt,sign]of [[before,-1],[row?.stockReceipt,1]])if(receipt){const raw=s.ingredients.find(i=>i.id===receipt.ingredientId&&!i.archived);if(!raw)fail('El insumo vinculado está retirado. Conservamos la compra para revisar su vínculo.');const entry=changes.get(raw.id)||{raw,quantity:0,value:0};entry.quantity+=sign*convert(receipt.quantity,receipt.unit,raw.unit,units);entry.value+=sign*receipt.total;changes.set(raw.id,entry);}
-    for(const {raw,quantity,value}of changes.values()){const after=Math.round((raw.quantity+quantity)*1e8)/1e8,balance=raw.quantity*raw.unitCost+value;if(after<0||balance<-.01||after===0&&Math.abs(balance)>.01)fail('La compra ya fue utilizada. Revisa las existencias antes de reducirla o eliminarla.','PURCHASE_STOCK_USED');raw.unitCost=after>0?Math.max(0,balance)/after:0;if(quantity||value)move(s,raw,quantity,'purchase',row?'Compra · '+row.name:'Anulación de compra',{...meta,id:meta.id+':purchase'});}
+    const changes=new Map();for(const [receipt,sign]of [[before,-1],[row?.stockReceipt,1]])if(receipt){const raw=s.ingredients.find(i=>i.id===receipt.ingredientId);if(!raw)fail('No se encuentra el movimiento de inventario original. Conservamos la compra para revisar su vínculo.');const entry=changes.get(raw.id)||{raw,quantity:0,value:0};entry.quantity+=sign*convert(receipt.quantity,receipt.unit,raw.unit,units);entry.value+=sign*receipt.total;changes.set(raw.id,entry);}
+    for(const {raw,quantity,value}of changes.values()){if(raw.archived&&quantity>0)fail('El insumo está retirado. Selecciona un insumo crudo disponible para aumentar la compra.');if(!quantity&&!value)continue;const after=Math.round((raw.quantity+quantity)*1e8)/1e8,balance=raw.quantity*raw.unitCost+value;if(after<0||balance<-.01||after===0&&Math.abs(balance)>.01)fail('La compra ya fue utilizada. Revisa las existencias antes de reducirla o eliminarla.','PURCHASE_STOCK_USED');const costBefore=raw.unitCost;raw.unitCost=after>0?Math.max(0,balance)/after:0;move(s,raw,quantity,'purchase',row?'Compra · '+row.name:'Anulación de compra',{...meta,id:meta.id+':purchase'});if(quantity>0&&value>=0)receipt(s,meta.id+':purchase:'+raw.id,costBefore,value,'Compra · '+row.name);}
   }
   function fail(message,code='INVALID_INPUT'){const e=new Error(message);e.code=code;throw e;}
   function num(v,name,min=0,max=1e12){if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)fail(name+': revisa el valor.');return v;}
@@ -116,18 +120,18 @@ globalThis.AllianceOperationsEngine=(()=>{
     else if(kind==='ingredient_save'){const old=s.ingredients.find(r=>r.id===p.id);if(old&&old.unit!==p.unit)fail('Conserva la unidad base del insumo con movimientos.');unit(p.unit,units);save('ingredients',{name:text(p.name,'insumo'),unit:p.unit,quantity:old?.quantity||0,unitCost:old?.unitCost||0,minStock:num(p.minStock,'Alerta de existencias')});}
     else if(kind==='ingredient_adjust'){const ingredient=find(s,'ingredients',p.ingredientId),costBefore=ingredient.unitCost;num(p.quantity,'Cantidad',0.00000001);text(p.reason,'motivo',300);if(!['waste','in','out'].includes(p.kind))fail('Ajuste no disponible.');if(p.kind==='in')ingredient.unitCost=(Math.max(ingredient.quantity,0)*ingredient.unitCost+num(p.totalCost,'Costo real de la entrada'))/(Math.max(ingredient.quantity,0)+p.quantity);move(s,ingredient,p.quantity*(p.kind==='in'?1:-1),p.kind,p.reason,meta);if(p.kind==='in')receipt(s,meta.id+':'+ingredient.id,costBefore,p.totalCost);}
     else if(['purchase_record','purchase_update','purchase_delete'].includes(kind)){
-      const deleting=kind==='purchase_delete';if(globalThis.BRANCH_CONFIG?.slug==='gcobarf'&&actor.role!=='boss'&&kind!=='purchase_record')fail('Solo el jefe puede editar o eliminar compras de GCOBARF.','FORBIDDEN');
-      if(Object.keys(p).some(k=>!(deleting?['id','revision']:['id','revision','name','quantity','quantityText','unit','total','invoiceNumber',...(globalThis.BRANCH_CONFIG?.slug==='gcobarf'?['ingredientId']:[])]).includes(k)))fail('La compra contiene campos no admitidos.');
+      const deleting=kind==='purchase_delete';if(purchaseStockEnabled()&&actor.role!=='boss'&&kind!=='purchase_record')fail('Solo el jefe puede editar o eliminar compras.','FORBIDDEN');
+      if(Object.keys(p).some(k=>!(deleting?['id','revision']:['id','revision','name','quantity','quantityText','unit','total','invoiceNumber',...(purchaseStockEnabled()?['ingredientId']:[])]).includes(k)))fail('La compra contiene campos no admitidos.');
       const id=text(p.id,'identificador',80),old=s.purchases.find(r=>r.id===id);
       if(kind==='purchase_record'){if(old)fail('Esta compra ya existe.','DUPLICATE_OPERATION');}
       else {if(!old)fail('La compra ya no está disponible.','NOT_FOUND');if(old.kind!=='simple')fail('Esta compra tiene movimientos de inventario o pagos asociados.');if((old.revision||1)!==p.revision)fail('La compra cambió. Actualiza antes de guardar.','VERSION_CONFLICT');}
-      if(deleting){if(globalThis.BRANCH_CONFIG?.slug==='gcobarf')purchaseStock(s,old,null,null,units,meta);s.purchases=s.purchases.filter(r=>r.id!==id);}
+      if(deleting){if(purchaseStockEnabled())purchaseStock(s,old,null,null,units,meta);s.purchases=s.purchases.filter(r=>r.id!==id);}
       else {
         const fields={kind:'simple',name:text(p.name,'nombre del producto'),total:money(num(p.total,'Valor total')),...(kind==='purchase_record'||Object.hasOwn(p,'invoiceNumber')?{invoiceNumber:text(p.invoiceNumber,'numero de factura',80)}:old?.invoiceNumber?{invoiceNumber:old.invoiceNumber}:{})};
         if(Object.hasOwn(p,'quantityText')){if(Object.hasOwn(p,'quantity')||Object.hasOwn(p,'unit'))fail('Elige cantidad con unidad o texto libre.');fields.quantityText=text(p.quantityText,'cantidad comprada');}
         else {fields.quantity=num(p.quantity,'Cantidad comprada',0.000001);fields.unit=unit(p.unit??'u',units).id;fields.unitPrice=fields.total/fields.quantity;}
         const row={...fields,...meta,id,revision:(old?.revision||1)+(old?1:0),createdById:old?.createdById||old?.actorId||actor.id,createdByName:old?.createdByName||old?.actorName||meta.actorName,createdAt:old?.createdAt||old?.occurredAt||old?.at||at};
-        if(globalThis.BRANCH_CONFIG?.slug==='gcobarf')purchaseStock(s,old,row,p.ingredientId,units,meta);
+        if(purchaseStockEnabled())purchaseStock(s,old,row,p.ingredientId,units,meta);
         if(old)s.purchases[s.purchases.indexOf(old)]=row;else s.purchases.push(row);
       }
     }

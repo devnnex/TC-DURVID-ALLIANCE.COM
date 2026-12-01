@@ -13,6 +13,7 @@ globalThis.AllianceJespresso = (() => {
   // Version 2 expresses the portion cost as a percentage of the selling base.
   // Convert older multipliers reciprocally so existing prices are preserved.
   function upgrade(s){if(s?.version===1){s.factorPercent=Number(s.factorPercent)>0?Math.min(100,10000/Number(s.factorPercent)):100;s.version=2;}return s;}
+  function setManagementTotal(s,value){const total=n(value,'costo gerencial total',0,100),names=defaults().management.map(v=>v.name);if(s.management.length>3)throw Error('Hay más de tres conceptos. Revisa el detalle gerencial antes de distribuir el total.');const part=total/3;s.management=names.map((name,index)=>({name:s.management[index]?.name||name,percent:index===2?total-part-part:part}));return s;}
   function normalize(s){if(!s)return s;for(const [rows,key]of [[s.operating,'amount'],[s.management,'percent']])if(Array.isArray(rows))for(const row of rows)if(row[key]===null||row[key]==='')row[key]=0;return s;}
   function validate(s){
     if(!s||![1,2].includes(s.version))throw new Error('Hoja de receta inválida.');
@@ -53,5 +54,5 @@ globalThis.AllianceJespresso = (() => {
     return {productionBasis:true,definitive:!missing.length,missing,operatingMissing:[],assumptions:[],lines,batchIngredients,batchDirect:unforeseen+management,ingredients:batchIngredients/output,direct:(unforeseen+management)/output+portionExtras,allocated:0,fullCost:cost,cost,variable:cost,monthlyFixed,fees:0,profit,margin:net>0?profit/net*100:null,markup:cost>0?profit/cost*100:null,net,gross,taxAmount,recommended,recommendedGross:recommended,breakEven:null,contribution:profit,feeRate:0,flat:0,
       worksheet:{batchIngredients,portionExtras,managementPercent,unforeseen,management,preparation,cost,saleBase,capitalPercent,capital,consumption,iva,final:recommended,monthlyFixed,dailyBreakEven,monthlyEstimate,monthlyProfit:s.monthlySales===null?null:s.monthlySales-monthlyFixed}};
   }
-  return {defaults:()=>['cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug)?{...defaults(),version:2,factorPercent:50}:defaults(),upgrade,normalize,validate,calculate};
+  return {defaults:()=>['cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug)?{...defaults(),version:2,factorPercent:50}:defaults(),upgrade,normalize,setManagementTotal,validate,calculate};
 })();

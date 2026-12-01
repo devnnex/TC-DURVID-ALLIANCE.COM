@@ -360,20 +360,25 @@ const App = (() => {
     if (!box) {
       box = document.createElement("div");
       box.className = "system-modal-stack";
+      box.setAttribute("aria-label", "Avisos del sistema");
       document.body.appendChild(box);
     }
     const item = document.createElement("div");
     item.className = `system-modal ${type}`;
+    item.setAttribute("role", type === "error" ? "alert" : "status");
     const iconName = type === "error" ? "circle-alert" : "badge-check";
     item.innerHTML = `
       <div class="system-modal-icon">${icon(iconName, 24)}</div>
       <div>
         <strong>${type === "error" ? "Atencion" : "Listo"}</strong>
-        <p>${message}</p>
+        <p></p>
       </div>
+      <button type="button" class="system-modal-dismiss" aria-label="Cerrar aviso">×</button>
     `;
+    item.querySelector("p").textContent = String(message);
     box.appendChild(item);
     refreshIcons();
+    item.querySelector("button").onclick = () => { item.remove(); state.visibleToastKeys.delete(key); };
     setTimeout(() => {
       item.classList.add("leaving");
       setTimeout(() => {

@@ -1748,6 +1748,7 @@ option {
   background: #20242c;
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
+  animation: systemModalIn .42s cubic-bezier(.16, 1, .3, 1) both;
 }
 
 .toast.error {
@@ -1757,32 +1758,39 @@ option {
 
 .system-modal-stack {
   position: fixed;
-  inset: 0;
-  z-index: 70;
-  display: grid;
-  place-items: center;
-  gap: .8rem;
-  padding: 1rem;
+  inset: max(20px, env(safe-area-inset-top)) auto auto max(20px, env(safe-area-inset-left));
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .65rem;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  padding: 4px;
   pointer-events: none;
 }
 
 .system-modal {
   width: min(420px, calc(100vw - 2rem));
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: .85rem;
   align-items: center;
-  padding: 1rem;
+  padding: .85rem;
+  pointer-events: auto;
   border-radius: 18px;
   color: #17191f;
   background: rgba(255, 255, 255, .96);
   border: 1px solid rgba(18, 24, 31, .12);
-  box-shadow: 0 28px 80px rgba(12, 16, 22, .24);
-  animation: systemModalIn .24s ease both;
+  box-shadow: 0 12px 40px rgba(12, 16, 22, .12), 0 2px 6px rgba(12, 16, 22, .05);
+  backdrop-filter: blur(18px);
+  border-left: 3px solid #3b826a;
+  animation: systemModalIn .42s cubic-bezier(.16, 1, .3, 1) both;
 }
 
 .system-modal.error {
   border-color: rgba(239, 77, 77, .4);
+  border-left-color: #bc514a;
 }
 
 .system-modal.leaving {
@@ -1813,16 +1821,43 @@ option {
   margin-top: .18rem;
   color: #586170;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
+.system-modal-dismiss { align-self: start; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: inherit; font-size: 22px; opacity: .65; }
+.system-modal-dismiss:hover { opacity: 1; background: #7c879016; }
+.system-modal-dismiss:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* Keep actionable feedback beside its form, with the same quiet notice treatment. */
+:is(.op-status.is-error, .op-dialog-status, .cost-form-feedback.cost-error, #costingStatus.cost-error):not(:empty) {
+  padding: 14px 18px;
+  border: 1px solid #d7b7af;
+  border-inline-start: 3px solid #b85248;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #fff6f1, #fffdfb);
+  color: #853f36;
+  box-shadow: 0 5px 18px #4e251507;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  animation: systemModalIn .42s cubic-bezier(.16, 1, .3, 1) both;
+}
+html[data-appearance="dark"] :is(.op-status.is-error, .op-dialog-status, .cost-form-feedback.cost-error, #costingStatus.cost-error):not(:empty) { background: var(--night-surface, #242629); color: var(--night-danger, #f4b2a5); border-color: var(--night-line, #66514a); }
+
 @keyframes systemModalIn {
-  from { opacity: 0; transform: translateY(12px) scale(.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: translateX(-40px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 @keyframes systemModalOut {
-  to { opacity: 0; transform: translateY(-8px) scale(.98); }
+  to { opacity: 0; transform: translateX(24px); }
 }
+
+.modal[open] > .modal-card { animation: systemModalIn .36s cubic-bezier(.16, 1, .3, 1) both; }
+dialog[open]:not(.modal) { animation: systemModalIn .36s cubic-bezier(.16, 1, .3, 1) both; }
+@media (prefers-reduced-motion: reduce) { .toast, .system-modal, .system-modal.leaving, dialog[open], .modal[open] > .modal-card, :is(.op-status, .op-dialog-status, .cost-form-feedback, #costingStatus) { animation: none !important; } }
+@media (max-width: 600px) { .system-modal-stack { inset-inline-start: 12px; inset-block-start: max(12px, env(safe-area-inset-top)); } .system-modal { width: min(420px, calc(100vw - 32px)); } }
 
 .modal {
   width: min(94vw, 520px);
@@ -3138,8 +3173,8 @@ option {
 }
 
 @keyframes modalCardIn {
-  from { opacity: 0; transform: scale(.97) translateY(10px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
+  from { opacity: 0; transform: translateX(-32px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 button:disabled {
