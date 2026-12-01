@@ -1821,7 +1821,8 @@ const App = (() => {
       costPrice: Math.max(0, Number(window.MaterialsPanel?.unitCost(item?.id) ?? meta.costPrice ?? 0)),
       finalProductionCost: meta.finalProductionCost,
       stock: Math.max(0, Number(meta.stock || 0)),
-      minStock: Math.max(0, Number(meta.minStock ?? 5)),
+      minStock: Math.max(0, Number(meta.minStock ?? 0)),
+      alertPercent: meta.alertPercent,alertBaseQuantity:meta.alertBaseQuantity,
       unit: meta.unit || "unidad",
       updatedAt: meta.updatedAt || ""
     };
@@ -1915,7 +1916,7 @@ const App = (() => {
       costPrice: inventory.costPrice,
       salePrice: Number(item.price || 0),
       stock: inventory.stock,
-      minStock: inventory.minStock,
+      minStock: inventory.minStock,alertPercent:inventory.alertPercent,alertBaseQuantity:inventory.alertBaseQuantity,
       isAvailable: item.is_available !== false,
       updatedAt: inventory.updatedAt || new Date().toISOString()
     };
@@ -1949,7 +1950,7 @@ const App = (() => {
         costPrice: Math.max(0, Number(remote.costPrice || 0)),
         finalProductionCost: remote.finalProductionCost,
         stock: Math.max(0, Number(remote.stock || 0)),
-        minStock: Math.max(0, Number(remote.minStock || 0)),
+        minStock: Math.max(0, Number(remote.minStock || 0)),alertPercent:remote.alertPercent,alertBaseQuantity:remote.alertBaseQuantity,
         unit: remote.unit || "unidad",
         updatedAt: remote.updatedAt || new Date().toISOString(),
         version: Number(remote.version || 0)
@@ -4874,7 +4875,7 @@ const App = (() => {
     renderCategorySelects();
     form.product_id.value = "";
     form.stock.value = "";
-    form.min_stock.value = 5;
+    form.min_stock.value = 0;
     form.unit.value = "unidad";
     form.is_available.checked = true;
     $("#inventoryFormTitle") && ($("#inventoryFormTitle").textContent = "Agregar producto");
@@ -4909,7 +4910,7 @@ const App = (() => {
     form.stock.value = inventory.stock;
     const capacity=['gcobarf','cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)?window.MaterialsPanel?.capacityInfo(item.id)?.current:null;
     if(capacity!=null){const label=form.stock.closest('label');label.dataset.originalLabel||=label.firstChild.textContent;label.firstChild.textContent='Posibles preparaciones';form.stock.value=String(capacity);form.stock.min=String(capacity);form.stock.step='1';form.materialCapacity={productId:item.id,expectedCapacity:capacity};}
-    form.min_stock.value = inventory.minStock;
+    form.min_stock.value = inventory.alertPercent??(inventory.stock>0?Math.min(100,Math.round(inventory.minStock/inventory.stock*10000)/100):0);
     form.unit.value = inventory.unit;
     form.is_available.checked = item.is_available !== false;
     $("#inventoryFormTitle") && ($("#inventoryFormTitle").textContent = `Editar ${item.name}`);
@@ -5047,7 +5048,8 @@ const App = (() => {
     const costPrice = currencyInputNumber(form.cost_price);
     const salePrice = currencyInputNumber(form.sale_price);
     const stock = form.materialCapacity&&window.BRANCH_CONFIG?.slug==='gcobarf'&&window.MaterialsPanel?.available(form.product_id.value)==null?Number(form.stock.value || 0):form.materialCapacity||form.materialScope&&!form.materialScope.production&&['cafeteria','cocteleria'].includes(window.BRANCH_CONFIG?.slug)?inventoryFor(state.items.find(i=>i.id===form.product_id.value)).stock:Number(form.stock.value || 0);
-    const minStock = Number(form.min_stock.value || 0);
+    const alertPercent=Number(form.min_stock.value||0),minStock=0;
+    if(!Number.isFinite(alertPercent)||alertPercent<0||alertPercent>100){form.min_stock.setCustomValidity("Usa un porcentaje entre 0 y 100.");form.min_stock.reportValidity();return;}form.min_stock.setCustomValidity('');
     if (!name || ![costPrice, salePrice, stock, minStock].every(Number.isFinite) || [costPrice, salePrice, stock, minStock].some((value) => value < 0)) {
       toast("Revisa nombre, precios y existencias antes de guardar.", "error", "invalid-inventory-product");
       return;
@@ -5087,7 +5089,7 @@ const App = (() => {
       : state.sb.from("menu_items").insert(payload).select("*").single(), null);
     if (!saved) return;
     if(form.materialScope?.production){
-      try{const previous=state.inventoryMeta[saved.id],result=await OracleDb.remote('upsert_inventory',{item:{productId:saved.id,code:(form.product_code.value.trim()||productAcronym(name)).toUpperCase(),unit:form.unit.value||'unidad',costPrice,salePrice,stock:previous?.stock||0,minStock,productionRecipeId:form.materialScope.recipeId}});applyRemoteInventoryItems(result.items||[]);state.items=[...state.items.filter(i=>i.id!==saved.id),{...saved,menu_categories:state.categories.find(c=>c.id===categoryId)||null}];persistBootstrapCache();AllianceForms.clear(form);resetInventoryForm();$('#inventoryDialog').close();renderInventory();toast('Producción incorporada al inventario.','ok');return;}catch(error){toast(error.message,'error');return;}
+      try{const previous=state.inventoryMeta[saved.id],result=await OracleDb.remote('upsert_inventory',{item:{productId:saved.id,code:(form.product_code.value.trim()||productAcronym(name)).toUpperCase(),unit:form.unit.value||'unidad',costPrice,salePrice,stock:previous?.stock||0,minStock,alertPercent,productionRecipeId:form.materialScope.recipeId}});applyRemoteInventoryItems(result.items||[]);state.items=[...state.items.filter(i=>i.id!==saved.id),{...saved,menu_categories:state.categories.find(c=>c.id===categoryId)||null}];persistBootstrapCache();AllianceForms.clear(form);resetInventoryForm();$('#inventoryDialog').close();renderInventory();toast('Producción incorporada al inventario.','ok');return;}catch(error){toast(error.message,'error');return;}
     }
     if(form.materialScope){form.product_id.value=saved.id;if(!await MaterialsPanel.linkFromInventory(form,saved.id))return;saved.is_available=form.is_available.checked;}
     const category = state.categories.find((entry) => entry.id === categoryId);
@@ -5097,7 +5099,7 @@ const App = (() => {
       code: (form.product_code.value.trim() || productAcronym(name)).toUpperCase(),
       costPrice,
       stock,
-      minStock,
+      minStock,alertPercent,
       unit: form.unit.value || "unidad",
       updatedAt: new Date().toISOString()
     };

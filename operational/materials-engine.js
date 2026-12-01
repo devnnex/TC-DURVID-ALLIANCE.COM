@@ -3,7 +3,7 @@ globalThis.AllianceMaterialsEngine=(()=>{
   const E=()=>AllianceOperationsEngine,round=n=>Math.round(n*1e8)/1e8;
   const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
   const base=u=>['g','kg','lb','oz'].includes(u)?'g':['ml','l'].includes(u)?'ml':'u';
-  const seasoned=state=>state.operations.seasonedVersion===1;
+  const seasoned=state=>globalThis.BRANCH_CONFIG?.slug!=='gcobarf'&&state.operations.seasonedVersion===1;
   function preparedId(id){let hash=0;for(const c of id)hash=(hash*31+c.charCodeAt(0))%4294967296;return 'ali_'+id.slice(0,60)+'_'+hash;}
   function prepared(state,raw){
     if(raw.stage==='seasoned')return raw;
@@ -13,6 +13,20 @@ globalThis.AllianceMaterialsEngine=(()=>{
     raw.stage='raw';return target;
   }
   function initialize(state){
+    if(globalThis.BRANCH_CONFIG?.slug==='gcobarf'){
+      const s=state.operations,pairs=new Map();
+      for(const shadow of s.ingredients.filter(i=>i.stage==='seasoned'&&!i.archived)){
+        const raw=s.ingredients.find(i=>i.id===shadow.sourceId&&!i.archived&&i.stage!=='seasoned');if(!raw)continue;
+        const q=E().convert(shadow.quantity,shadow.unit,raw.unit,state.units),total=raw.quantity+q;
+        if(q>0){if(!Number.isFinite(raw.alertPercent)){const base=raw.alertBaseQuantity||raw.quantity||total;raw.alertPercent=base>0?Math.min(100,Math.max(0,raw.minStock||0)*100/base):0;}raw.alertBaseQuantity=total;raw.minStock=total*raw.alertPercent/100;raw.unitCost=total>0?(raw.quantity*raw.unitCost+shadow.quantity*shadow.unitCost)/total:0;raw.quantity=round(total);raw.revision=(raw.revision||1)+1;shadow.quantity=0;}pairs.set(shadow.id,raw);
+      }
+      for(const row of [...s.recipes,...(s.preparations||[]).filter(p=>p.status==='active')]){
+        for(const part of row.lines||row.parts||[]){const raw=pairs.get(part.ingredientId);if(raw)part.ingredientId=raw.id;}
+        for(const map of row.mappings||[]){const raw=pairs.get(map.stockId);if(raw)map.stockId=raw.id;}
+      }
+      for(const i of state.costing?.model?.ingredients||[]){const raw=pairs.get(i.stockId);if(raw)i.stockId=raw.id;}
+      delete s.seasonedVersion;return state;
+    }
     if(seasoned(state)){for(const raw of [...state.operations.ingredients].filter(i=>i.stage!=='seasoned'&&!i.archived))prepared(state,raw);return state;}const s=state.operations;
     const pairs=new Map([...s.ingredients].filter(i=>i.stage!=='seasoned').map(i=>[i.id,prepared(state,i)]));
     for(const recipe of s.recipes.filter(r=>r.managed)){
@@ -26,8 +40,8 @@ globalThis.AllianceMaterialsEngine=(()=>{
     s.seasonedVersion=1;return state;
   }
   function pricedModel(state,model,mappings=[]){
-    if(!seasoned(state))return model;const copy=structuredClone(model),mapped=new Map(mappings.map(m=>[m.ingredientId,m.stockId]));
-    for(const ingredient of copy.ingredients){let raw=state.operations.ingredients.find(i=>i.id===(mapped.get(ingredient.id)||ingredient.stockId)&&!i.archived);if(raw?.stage!=='seasoned')raw=state.operations.ingredients.find(i=>i.sourceId===raw?.id&&i.stage==='seasoned'&&!i.archived);if(!raw){const suggestion=stockSuggestion(state,ingredient);raw=state.operations.ingredients.find(i=>i.id===suggestion.stockId&&!i.archived);}if(raw&&['cafeteria','cocteleria'].includes(globalThis.BRANCH_CONFIG?.slug)&&raw.stage==='seasoned')raw=state.operations.ingredients.find(i=>i.id===raw.sourceId&&!i.archived);if(raw){ingredient.stockId=raw.id;ingredient.purchasePrice=raw.unitCost*E().convert(ingredient.quantity,ingredient.unit,raw.unit,state.units)*(ingredient.recoverableTax?1+ingredient.purchaseTaxRate/100:1);}}
+    if(!seasoned(state)&&globalThis.BRANCH_CONFIG?.slug!=='gcobarf')return model;const copy=structuredClone(model),mapped=new Map(mappings.map(m=>[m.ingredientId,m.stockId]));
+    for(const ingredient of copy.ingredients){let raw=state.operations.ingredients.find(i=>i.id===(mapped.get(ingredient.id)||ingredient.stockId)&&!i.archived);if(seasoned(state)&&raw?.stage!=='seasoned')raw=state.operations.ingredients.find(i=>i.sourceId===raw?.id&&i.stage==='seasoned'&&!i.archived);if(!raw){const suggestion=stockSuggestion(state,ingredient);raw=state.operations.ingredients.find(i=>i.id===suggestion.stockId&&!i.archived);}if(raw&&['cafeteria','cocteleria','gcobarf'].includes(globalThis.BRANCH_CONFIG?.slug)&&raw.stage==='seasoned')raw=state.operations.ingredients.find(i=>i.id===raw.sourceId&&!i.archived);if(raw){ingredient.stockId=raw.id;ingredient.purchasePrice=raw.unitCost*E().convert(ingredient.quantity,ingredient.unit,raw.unit,state.units)*(ingredient.recoverableTax?1+ingredient.purchaseTaxRate/100:1);}}
     return copy;
   }
   function productCost(state,productId){
@@ -35,7 +49,7 @@ globalThis.AllianceMaterialsEngine=(()=>{
     let total=recipe.overheadCost||0;for(const part of recipe.lines){const raw=state.operations.ingredients.find(i=>i.id===part.ingredientId);if(!raw)return null;total+=E().convert(part.quantity,part.unit,raw.unit,state.units)*raw.unitCost;}return total;
   }
   function stockSuggestion(state,ingredient){
-    const compatible=state.operations.ingredients.filter(raw=>!raw.archived&&(!seasoned(state)||raw.stage==='seasoned')&&base(raw.unit)===base(ingredient.unit));
+    const compatible=state.operations.ingredients.filter(raw=>!raw.archived&&(globalThis.BRANCH_CONFIG?.slug==='gcobarf'?raw.stage!=='seasoned':!seasoned(state)||raw.stage==='seasoned')&&base(raw.unit)===base(ingredient.unit));
     const unique=ids=>{const matches=compatible.filter(raw=>ids.has(raw.id));return {stockId:matches.length===1?matches[0].id:null,ambiguous:matches.length>1};};
     if(ingredient.stockId){const result=unique(new Set([ingredient.stockId,...compatible.filter(raw=>raw.sourceId===ingredient.stockId).map(raw=>raw.id)]));if(result.stockId)return result;}
     const linked=state.operations.recipes.filter(r=>r.managed&&state.docs.menu_items.some(p=>p.id===r.productId));
@@ -83,7 +97,9 @@ globalThis.AllianceMaterialsEngine=(()=>{
     const previous=state.operations.recipeSupplies?.find(r=>r.recipeId===recipeId),held=reserved(state);
     return parts.map(p=>{const raw=state.operations.ingredients.find(i=>i.id===p.ingredientId),quantity=round(E().convert(p.quantity,p.unit,raw.unit,state.units)*output/salePortions),covered=previous?.parts.find(i=>i.ingredientId===raw.id)?.quantity||0;return {ingredientId:raw.id,name:raw.name,unit:raw.unit,quantity,covered,missing:round(Math.max(0,quantity-Math.max(raw.quantity-(held.get(raw.id)||0),covered)))};});
   }
-  function apply(state,command,actor){const p=command.payload,k=command.command,s=state.operations,meta={id:command.id,at:new Date().toISOString(),actorId:actor.id,actorName:actor.full_name||actor.name};
+  function alertCapacities(state){return new Map((state.operations.recipes||[]).filter(r=>r.managed).map(r=>{let n=0;try{n=portions(state,r.productId);}catch{}return [r.productId,n];}));}
+  function refreshAlerts(state,before,initialize=false){for(const [id,capacity]of alertCapacities(state)){const stock=state.stock?.[id];if(!stock)continue;if(capacity>(before.get(id)||0)||initialize&&!(stock.alertBaseQuantity>0)&&capacity>0)stock.alertBaseQuantity=capacity;if(Number.isFinite(stock.alertPercent))stock.minStock=(stock.alertBaseQuantity||0)*stock.alertPercent/100;}}
+  function apply(state,command,actor){const alertBefore=alertCapacities(state),p=command.payload,k=command.command,s=state.operations,meta={id:command.id,at:new Date().toISOString(),actorId:actor.id,actorName:actor.full_name||actor.name};
     if(k==='materials_delete_many'){
       if(actor.role!=='boss')fail('Solo un jefe puede eliminar insumos.','FORBIDDEN');
       if(!Array.isArray(p.ingredients)||!p.ingredients.length||p.ingredients.length>200)fail('Selecciona entre 1 y 200 insumos para eliminar.');const seen=new Set();
@@ -95,7 +111,7 @@ globalThis.AllianceMaterialsEngine=(()=>{
     if(globalThis.BRANCH_CONFIG?.slug==='gcobarf'&&['materials_capacity','materials_save','materials_adjust','materials_delete'].includes(k)&&actor.role!=='boss')fail('Solo el jefe puede modificar los insumos de GCOBARF.');
     const historyBefore=['materials_save','materials_adjust','materials_delete'].includes(k)?structuredClone(s.ingredients.find(i=>i.id===(p.id||p.ingredientId))||null):null;
     if(k==='materials_season'){
-      if(!seasoned(state))fail('Actualiza los datos para abrir los insumos aliñados.');
+      if(globalThis.BRANCH_CONFIG?.slug==='gcobarf')fail('Los insumos aliñados no están disponibles en GCoBarF. Usa la macro normal.');if(!seasoned(state))fail('Actualiza los datos para abrir los insumos aliñados.');
       if(globalThis.BRANCH_CONFIG?.slug==='gcobarf'&&actor.role!=='boss')fail('Solo el jefe puede modificar los insumos de GCOBARF.','FORBIDDEN');
       const raw=s.ingredients.find(i=>i.id===p.ingredientId&&!i.archived&&i.stage!=='seasoned');if(!raw)fail('Insumo no disponible en la macro.');
       const target=s.ingredients.find(i=>i.sourceId===raw.id&&i.stage==='seasoned'&&!i.archived);if(!target)fail('Insumo aliñado no disponible.');
@@ -160,13 +176,13 @@ globalThis.AllianceMaterialsEngine=(()=>{
       if(actor.role!=='boss')fail('Solo un jefe puede eliminar insumos.','FORBIDDEN');const raw=s.ingredients.find(i=>i.id===p.ingredientId&&!i.archived);if(!raw)fail('Insumo no disponible.','MATERIALS_MISSING');if(p.expectedRevision!==undefined&&(!Number.isInteger(p.expectedRevision)||p.expectedRevision!==raw.revision))fail('El insumo cambió. Actualiza antes de eliminarlo.','VERSION_CONFLICT');raw.archived=true;raw.revision++;
     }else if(k==='materials_save'){
       if(seasoned(state)&&s.ingredients.find(i=>i.id===p.id)?.stage==='seasoned')fail('Las cantidades y costos aliñados se actualizan mediante traslados.');
-      const old=s.ingredients.find(i=>i.id===p.id);if((old?.revision||0)!==p.revision)fail('El insumo cambió. Actualiza antes de guardar.','VERSION_CONFLICT');if(old?.archived)fail('El insumo está retirado de la macro.');if(typeof p.name!=='string'||!p.name.trim()||p.name.length>160)fail('Escribe el nombre del insumo.');E().convert(1,p.unit,p.unit,state.units);if(old&&old.unit!==p.unit){if(globalThis.BRANCH_CONFIG?.slug!=='gcobarf')fail('Conserva la unidad del insumo. Las entradas admiten otras presentaciones.');const factor=E().convert(1,old.unit,p.unit,state.units);for(const collection of ['recipes','productions','preparations','recipeSupplies'])for(const row of s[collection]||[])for(const part of row.lines||row.parts||[])if(part.ingredientId===old.id){part.quantity=E().convert(part.quantity,part.unit,p.unit,state.units);part.unit=p.unit;}old.quantity=round(old.quantity*factor);old.unitCost/=factor;old.unit=p.unit;}number(p.minStock,'alerta de existencias');if(s.ingredients.some(i=>i.id!==p.id&&!i.archived&&i.stage!=='seasoned'&&norm(i.name)===norm(p.name)&&base(i.unit)===base(p.unit)))fail('Ya existe un insumo con este nombre y medida.');
+      const old=s.ingredients.find(i=>i.id===p.id);if((old?.revision||0)!==p.revision)fail('El insumo cambió. Actualiza antes de guardar.','VERSION_CONFLICT');if(old?.archived)fail('El insumo está retirado de la macro.');if(typeof p.name!=='string'||!p.name.trim()||p.name.length>160)fail('Escribe el nombre del insumo.');E().convert(1,p.unit,p.unit,state.units);if(old&&old.unit!==p.unit){if(globalThis.BRANCH_CONFIG?.slug!=='gcobarf')fail('Conserva la unidad del insumo. Las entradas admiten otras presentaciones.');const factor=E().convert(1,old.unit,p.unit,state.units);for(const collection of ['recipes','productions','preparations','recipeSupplies'])for(const row of s[collection]||[])for(const part of row.lines||row.parts||[])if(part.ingredientId===old.id){part.quantity=E().convert(part.quantity,part.unit,p.unit,state.units);part.unit=p.unit;}old.quantity=round(old.quantity*factor);old.unitCost/=factor;old.unit=p.unit;}if(p.alertPercent!==undefined)number(p.alertPercent,'porcentaje de alerta',0,100);else number(p.minStock,'alerta de existencias');if(s.ingredients.some(i=>i.id!==p.id&&!i.archived&&i.stage!=='seasoned'&&norm(i.name)===norm(p.name)&&base(i.unit)===base(p.unit)))fail('Ya existe un insumo con este nombre y medida.');
       const target=p.quantity===undefined?(old?.quantity||0):round(number(p.quantity,'cantidad en existencia')),delta=round(target-(old?.quantity||0));
       const unitCost=p.totalCost===undefined?old?.unitCost||0:target>0?number(p.totalCost,'costo total')/target:0;
       if(p.totalCost!==undefined&&target===0&&number(p.totalCost,'costo total')!==0)fail('Sin existencias, el costo total debe ser cero.');
-      const row={...old,...meta,id:p.id,name:p.name.trim(),unit:p.unit,minStock:p.minStock,quantity:old?.quantity||0,unitCost,revision:(old?.revision||0)+1};s.ingredients=s.ingredients.filter(i=>i.id!==p.id);s.ingredients.push(row);
+      const row={...old,...meta,id:p.id,name:p.name.trim(),unit:p.unit,minStock:p.minStock||0,...(p.alertPercent!==undefined?{alertPercent:p.alertPercent,alertBaseQuantity:delta!==0?target:old?.alertBaseQuantity||target}:{}),quantity:old?.quantity||0,unitCost,revision:(old?.revision||0)+1};s.ingredients=s.ingredients.filter(i=>i.id!==p.id);s.ingredients.push(row);
       if(seasoned(state)){const target=prepared(state,row);if(target.unit!==row.unit)fail('Conserva la unidad del insumo que tiene existencias aliñadas.');target.name=row.name;}
-      if(delta)E().move(s,row,delta,'adjustment',old?'Corrección de existencia al editar':'Existencia inicial',meta);guard(state);
+      if(delta)E().move(s,row,delta,'adjustment',old?'Corrección de existencia al editar':'Existencia inicial',meta);if(Number.isFinite(row.alertPercent))row.minStock=row.alertBaseQuantity*row.alertPercent/100;guard(state);
     }else if(k==='materials_adjust'){
       if(seasoned(state)&&s.ingredients.find(i=>i.id===p.ingredientId)?.stage==='seasoned')fail('Usa traer o devolver para mover los insumos aliñados.');
       const current=s.ingredients.find(i=>i.id===p.ingredientId&&!i.archived);if(p.expectedRevision!==undefined&&p.expectedRevision!==(current?.revision||0))fail('Las existencias o su costo cambiaron. Actualiza antes de guardar esta entrada.','VERSION_CONFLICT');
@@ -178,7 +194,7 @@ globalThis.AllianceMaterialsEngine=(()=>{
       s.materialHistory.push({...meta,ingredientId:after.id,name:after.name,unit:after.unit,action:k==='materials_save'?(historyBefore?'edit':'create'):k==='materials_delete'?'delete':p.kind,before:historyBefore,after:structuredClone(after),totalCost:p.totalCost,reference:p.reason||''});
       if(accounting){const delta=after.quantity-(historyBefore?.quantity||0),source=k==='materials_adjust'?(p.kind==='in'?'entry':'withdrawal'):k==='materials_delete'?'archive':historyBefore?'correction':'opening',unitCost=source==='entry'&&delta>0&&p.totalCost!==undefined?p.totalCost/delta:after.unitCost;const entry={...meta,id:meta.id+':'+after.id,movementId:delta?meta.id+':'+after.id:null,ingredientId:after.id,name:after.name,unit:after.unit,delta,before:historyBefore?.quantity||0,after:after.quantity,costBefore:historyBefore?.unitCost||0,costAfter:after.unitCost,unitCost,totalCost:source==='entry'&&p.totalCost!==undefined?p.totalCost:Math.abs(delta)*unitCost,source,kind:p.kind||'adjustment',estimated:source==='entry'||source==='opening'?p.totalCost===undefined:true,reference:p.reason||''};s.materialLedger||=[];s.materialLedger=s.materialLedger.filter(r=>r.id!==entry.id);s.materialLedger.push(entry);}
     }
-    return state;
+    refreshAlerts(state,alertBefore);return state;
   }
   function syncProcessing(state,oldModel,actor){
     if(!oldModel)return;
@@ -192,5 +208,5 @@ globalThis.AllianceMaterialsEngine=(()=>{
       apply(state,{id:crypto.randomUUID(),command:'materials_link',payload:{productId:linked.productId,recipeId:linked.recipeId,revision:state.costing.revision,salePortions:linked.salePortions,mappings}},actor);
     }
   }
-  return {seasoned,preparedId,prepared,initialize,pricedModel,productCost,norm,base,stockSuggestion,reserved,recipeShortages,shortages,guard,portions,cartCapacity,cartCapacities,supplyNeeds,apply,syncProcessing};
+  return {seasoned,preparedId,prepared,initialize,pricedModel,productCost,norm,base,stockSuggestion,reserved,recipeShortages,shortages,guard,portions,cartCapacity,cartCapacities,supplyNeeds,apply,syncProcessing,alertCapacities,refreshAlerts};
 })();

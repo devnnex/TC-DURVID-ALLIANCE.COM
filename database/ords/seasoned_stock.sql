@@ -1,6 +1,6 @@
 CREATE OR REPLACE PACKAGE BODY alliance_seasoned AS
   FUNCTION enabled(b VARCHAR2,l VARCHAR2) RETURN BOOLEAN IS n NUMBER;BEGIN
-    SELECT COUNT(*) INTO n FROM locations WHERE business_id=b AND id=l AND slug IN('cafeteria','cocteleria','gcobarf');RETURN n=1;
+    SELECT COUNT(*) INTO n FROM locations WHERE business_id=b AND id=l AND slug IN('cafeteria','cocteleria');RETURN n=1;
   END;
   FUNCTION prepared_id(raw_id VARCHAR2) RETURN VARCHAR2 DETERMINISTIC IS h NUMBER:=0;BEGIN
     FOR i IN 1..LENGTH(raw_id) LOOP h:=MOD(h*31+ASCII(SUBSTR(raw_id,i,1)),4294967296);END LOOP;

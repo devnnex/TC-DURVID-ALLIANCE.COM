@@ -30,7 +30,7 @@ for(const slug of ['cocteleria','cafeteria','gcobarf','sucursal'])test(slug+': b
  const server=await backend(page);server.context.locations[0].slug=slug;
  server.state.units.push({id:'ml',dimension:'VOLUME',factor:1});
  server.state.operations.ingredients=[{id:'milk',name:'Leche entera',unit:'ml',quantity:450,unitCost:1,minStock:0}];
- server.state.operations.recipes=[{productId:product,managed:true,name:'Café',lines:[{ingredientId:'milk',unit:'ml',quantity:100}]}];
+ server.state.operations.recipes=[{productId:product,managed:true,name:'Café',lines:[{ingredientId:'milk',unit:'ml',quantity:100}]}];server.state.stock[product].alertPercent=50;server.state.stock[product].alertBaseQuantity=10;server.state.stock[product].minStock=5;
  await ready(page,'',slug);await page.locator('#stockAlertBell').click();const dialog=page.locator('#stockAlertsDialog');
  await expect(dialog).toContainText('550 ml de Leche entera');await expect(dialog).toContainText('6:30 a. m. y 6:30 p. m.');await expect(dialog.getByRole('button',{name:'Activar notificaciones',exact:true})).toBeDisabled();
  await page.evaluate(async()=>{await (window as any).OracleDb.remote('operations_apply',{command:'materials_adjust',payload:{ingredientId:'milk',unit:'ml',quantity:550,totalCost:550,kind:'in',reason:'Reposición'}});});await expect(dialog).toContainText('Todo al día');

@@ -318,6 +318,46 @@ END;!';
   PROCEDURE transfer_stock(u VARCHAR2,b VARCHAR2,l VARCHAR2,p JSON_OBJECT_T,job VARCHAR2);
   PROCEDURE upgrade_scope(b VARCHAR2,l VARCHAR2);
 END;!';
+  EXECUTE IMMEDIATE q'!-- Additive, reentrant settings. Quantity triggers cover purchases, production,
+-- manual entries and sales without a second stock ledger or periodic writes.
+DECLARE n NUMBER;
+BEGIN
+ FOR t IN(SELECT 'ALLIANCE_RAW_STOCK' name FROM dual UNION ALL SELECT 'ALLIANCE_POS_STOCK' FROM dual) LOOP
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name=t.name AND column_name='ALERT_PERCENT';
+  IF n=0 THEN EXECUTE IMMEDIATE 'ALTER TABLE '||t.name||' ADD (alert_percent NUMBER CHECK(alert_percent BETWEEN 0 AND 100),alert_base_quantity NUMBER DEFAULT 0 NOT NULL CHECK(alert_base_quantity>=0))';END IF;
+ END LOOP;
+END;!';
+  EXECUTE IMMEDIATE q'!CREATE OR REPLACE TRIGGER alliance_raw_alert_level
+BEFORE INSERT OR UPDATE OF quantity,alert_percent,unit_id,min_stock ON alliance_raw_stock FOR EACH ROW
+BEGIN
+ IF :NEW.alert_percent IS NULL AND :NEW.quantity>0 AND (INSERTING OR :NEW.quantity>:OLD.quantity) THEN
+  :NEW.alert_percent:=LEAST(100,:NEW.min_stock*100/CASE WHEN NVL(:OLD.alert_base_quantity,0)>0 THEN :OLD.alert_base_quantity WHEN NVL(:OLD.quantity,0)>0 THEN :OLD.quantity ELSE :NEW.quantity END);
+ END IF;
+ IF INSERTING OR :NEW.quantity>:OLD.quantity THEN :NEW.alert_base_quantity:=GREATEST(0,:NEW.quantity);END IF;
+ IF :NEW.alert_percent IS NOT NULL THEN
+  IF INSERTING OR :NEW.quantity>:OLD.quantity OR (:NEW.quantity<>:OLD.quantity AND UPDATING('unit_id')) THEN :NEW.alert_base_quantity:=GREATEST(0,:NEW.quantity);END IF;
+  IF :NEW.alert_base_quantity=0 AND :NEW.quantity>0 THEN :NEW.alert_base_quantity:=:NEW.quantity;END IF;
+  :NEW.min_stock:=ROUND(:NEW.alert_base_quantity*:NEW.alert_percent/100,8);
+ END IF;
+END;!';
+  EXECUTE IMMEDIATE q'!CREATE OR REPLACE TRIGGER alliance_pos_alert_level
+BEFORE INSERT OR UPDATE OF stock,alert_percent,min_stock ON alliance_pos_stock FOR EACH ROW
+BEGIN
+ IF :NEW.alert_percent IS NULL AND :NEW.stock>0 AND (INSERTING OR :NEW.stock>:OLD.stock) THEN
+  :NEW.alert_percent:=LEAST(100,:NEW.min_stock*100/CASE WHEN NVL(:OLD.alert_base_quantity,0)>0 THEN :OLD.alert_base_quantity WHEN NVL(:OLD.stock,0)>0 THEN :OLD.stock ELSE :NEW.stock END);
+ END IF;
+ IF INSERTING OR :NEW.stock>:OLD.stock THEN :NEW.alert_base_quantity:=GREATEST(0,:NEW.stock);END IF;
+ IF :NEW.alert_percent IS NOT NULL THEN
+  IF INSERTING OR :NEW.stock>:OLD.stock THEN :NEW.alert_base_quantity:=GREATEST(0,:NEW.stock);END IF;
+  IF :NEW.alert_base_quantity=0 AND :NEW.stock>0 THEN :NEW.alert_base_quantity:=:NEW.stock;END IF;
+  :NEW.min_stock:=ROUND(:NEW.alert_base_quantity*:NEW.alert_percent/100,6);
+ END IF;
+END;!';
+  EXECUTE IMMEDIATE q'!-- Seed only known physical balances, without inventing a low-stock percentage.
+UPDATE alliance_raw_stock SET alert_base_quantity=quantity WHERE alert_base_quantity=0 AND quantity>0!';
+  EXECUTE IMMEDIATE q'!UPDATE alliance_pos_stock SET alert_base_quantity=stock WHERE alert_base_quantity=0 AND stock>0!';
+  EXECUTE IMMEDIATE q'!UPDATE alliance_raw_stock SET alert_percent=LEAST(100,min_stock*100/alert_base_quantity),version=version+1 WHERE alert_percent IS NULL AND alert_base_quantity>0!';
+  EXECUTE IMMEDIATE q'!UPDATE alliance_pos_stock SET alert_percent=LEAST(100,min_stock*100/alert_base_quantity),version=version+1,updated_at=SYSTIMESTAMP WHERE alert_percent IS NULL AND alert_base_quantity>0!';
   EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE alliance_security AUTHID DEFINER AS
   FUNCTION new_id RETURN VARCHAR2;
   FUNCTION hash_text(p_text VARCHAR2) RETURN VARCHAR2;
@@ -645,6 +685,8 @@ END;!';
 END;!';
   EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE alliance_materials AUTHID DEFINER AS
   FUNCTION held_quantity(b VARCHAR2,l VARCHAR2,raw_id VARCHAR2) RETURN NUMBER;
+  FUNCTION recipe_capacity(b VARCHAR2,l VARCHAR2,recipe JSON_OBJECT_T) RETURN NUMBER;
+  PROCEDURE refresh_alerts(b VARCHAR2,l VARCHAR2,ingredient VARCHAR2,before_quantity NUMBER);
   PROCEDURE guard_open(b VARCHAR2,l VARCHAR2,exclude_session VARCHAR2 DEFAULT NULL);
   FUNCTION run_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,command_value VARCHAR2,p JSON_OBJECT_T,job VARCHAR2,sync_mode BOOLEAN DEFAULT FALSE) RETURN JSON_OBJECT_T;
   PROCEDURE sync_processing(u VARCHAR2,b VARCHAR2,l VARCHAR2,old_model JSON_OBJECT_T,new_model JSON_OBJECT_T,revision_value NUMBER);
@@ -737,7 +779,7 @@ END;!';
     JOIN alliance_raw_stock rs ON rs.business_id=doc.business_id AND rs.location_id=doc.location_id AND rs.id=part.ingredient_id AND rs.stock_stage='seasoned'
     JOIN units_of_measure from_unit ON from_unit.id=CASE WHEN part.unit_id='unit' THEN 'u' ELSE part.unit_id END JOIN units_of_measure to_unit ON to_unit.id=rs.unit_id
     WHERE doc.business_id=p_business AND doc.location_id=p_location AND doc.entity='op_recipes' AND doc.id=r.product_id;
-    IF prepared_cost IS NOT NULL THEN o.put('costPrice',prepared_cost);END IF;FOR batch_row IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='op_productions' AND JSON_VALUE(data_json,'$.productId')=r.product_id) LOOP item:=JSON_OBJECT_T(batch_row.data_json);IF item.has('finalUnitCost') THEN o.put('finalProductionCost',item.get_number('finalUnitCost'));END IF;END LOOP;o.put('stock',r.stock);o.put('minStock',r.min_stock);o.put('isAvailable',r.active=1);o.put('salePrice',r.price_minor/100);o.put('updatedAt',TO_CHAR(r.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'));a.append(o);
+    IF prepared_cost IS NOT NULL THEN o.put('costPrice',prepared_cost);END IF;FOR batch_row IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='op_productions' AND JSON_VALUE(data_json,'$.productId')=r.product_id) LOOP item:=JSON_OBJECT_T(batch_row.data_json);IF item.has('finalUnitCost') THEN o.put('finalProductionCost',item.get_number('finalUnitCost'));END IF;END LOOP;o.put('stock',r.stock);o.put('minStock',r.min_stock);o.put('alertBaseQuantity',r.alert_base_quantity);IF r.alert_percent IS NOT NULL THEN o.put('alertPercent',r.alert_percent);END IF;o.put('isAvailable',r.active=1);o.put('salePrice',r.price_minor/100);o.put('updatedAt',TO_CHAR(r.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'));a.append(o);
   END LOOP;RETURN a;
   END;
   PROCEDURE validate_filters(filters JSON_ARRAY_T) IS f JSON_OBJECT_T;field_value VARCHAR2(80);op_value VARCHAR2(12);value_json JSON_ELEMENT_T;values_json JSON_ARRAY_T;
@@ -846,8 +888,8 @@ END;!';
         ELSIF entity_value='table_sessions' THEN
           IF patch.has('delivery_date') OR patch.has('delivery_time') OR patch.has('customer_id') THEN
             SELECT slug INTO branch_slug FROM locations WHERE business_id=p_business AND id=p_location;
-            IF branch_slug<>'gcobarf' THEN alliance_security.fail(400,'DELIVERY_SCOPE','La agenda de entregas pertenece a GCOBARF.');END IF;
-            alliance_security.require_location(p_user,p_business,p_location!') || TO_CLOB(q'!,'customers.read');
+            IF branch_slug<>'gcobarf' THEN alliance_security.fail(400,'DELIVERY_SCOPE'!') || TO_CLOB(q'!,'La agenda de entregas pertenece a GCOBARF.');END IF;
+            alliance_security.require_location(p_user,p_business,p_location,'customers.read');
             IF old_json.get_string('status') IS NOT NULL AND old_json.get_string('status')<>'open' THEN alliance_security.fail(409,'DELIVERY_CLOSED','La cuenta ya fue cerrada.');END IF;
             date_value:=alliance_security.text_value(row_json,'delivery_date',10,'^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
             IF VALIDATE_CONVERSION(date_value AS DATE,'FXYYYY-MM-DD')=0 THEN alliance_security.fail(400,'DELIVERY_DATE','Revisa la fecha de entrega.');END IF;
@@ -920,6 +962,7 @@ END;!';
       SELECT stock INTO before_value FROM alliance_pos_stock WHERE business_id=p_business AND location_id=p_location AND product_id=id_value;
       IF item.has('expectedStockVersion') THEN SELECT version INTO cost_current FROM alliance_pos_stock WHERE business_id=p_business AND location_id=p_location AND product_id=id_value;IF cost_current<>item.get_number('expectedStockVersion') THEN alliance_security.fail(409,'STOCK_CONFLICT','Las existencias cambiaron en otro equipo. Revisa el registro pendiente.');END IF;END IF;
       UPDATE alliance_pos_stock SET cost_minor=cost_value,min_stock=min_value,code=code_value,unit_name=unit_value,updated_at=SYSTIMESTAMP WHERE business_id=p_business AND location_id=p_location AND product_id=id_value;
+      IF item.has('alertPercent') THEN min_value:=alliance_operations.numeric_value(item,'alertPercent',0,100);IF NOT item.has('productionRecipeId') AND stock_value<>before_value THEN UPDATE alliance_pos_stock SET alert_base_quantity=GREATEST(stock_value,0) WHERE business_id=p_business AND location_id=p_location AND product_id=id_value;END IF;ctx:=document(p_business,p_location,'op_recipes',id_value);IF ctx IS NOT NULL THEN SELECT alert_base_quantity INTO cost_current FROM alliance_pos_stock WHERE business_id=p_business AND location_id=p_location AND product_id=id_value;IF cost_current=0 THEN cost_current:=alliance_materials.recipe_capacity(p_business,p_location,ctx);UPDATE alliance_pos_stock SET alert_base_quantity=cost_current WHERE business_id=p_business AND location_id=p_location AND product_id=id_value;END IF;END IF;UPDATE alliance_pos_stock SET alert_percent=min_value WHERE business_id=p_business AND location_id=p_location AND product_id=id_value;END IF;
       IF item.has('productionRecipeId') THEN stock_value:=before_value;END IF;
       event_value:=NVL(item.get_string('movementEventId'),alliance_security.new_id);ctx:=document(p_business,p_location,'op_recipes',id_value);IF NOT item.has('productionRecipeId') AND (stock_value<>before_value OR ctx IS NULL) THEN movement(p_user,p_business,p_location,event_value,id_value,stock_value-before_value,CASE WHEN n=0 THEN 'NUEVO_PRODUCTO' WHEN stock_value>=before_value THEN 'ENTRADA_EDICION' ELSE 'SALIDA_EDICION' END,'FICHA_PRODUCTO',NULL);END IF;IF item.has('productionRecipeId') THEN ctx:=JSON_OBJECT_T();ctx.put('recipeId',alliance_security.text_value(item,'productionRecipeId',80));ctx.put('productId',id_value);ctx:=alliance_production.transfer_batch(p_user,p_business,p_location,ctx);END IF;
     END LOOP;
@@ -1069,7 +1112,7 @@ END;!';
     IF a.dimension<>c.dimension THEN alliance_security.fail(400,'UNIT_MISMATCH','No mezcles peso, volumen y unidades.');END IF;RETURN q*a.factor/c.factor;
   EXCEPTION WHEN NO_DATA_FOUND THEN alliance_security.fail(400,'INVALID_UNIT','Unidad no disponible.');RETURN NULL;END;
   FUNCTION raw_item(b VARCHAR2,l VARCHAR2,i VARCHAR2) RETURN JSON_OBJECT_T IS x alliance_raw_stock%ROWTYPE;o JSON_OBJECT_T:=JSON_OBJECT_T();BEGIN
-    SELECT * INTO x FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND id=i;o.put('id',x.id);o.put('name',x.name);o.put('unit',x.unit_id);o.put('quantity',x.quantity);o.put('unitCost',x.unit_cost);o.put('minStock',x.min_stock);o.put('revision',x.version);o.put('stage',x.stock_stage);o.put('sourceId',x.source_id);o.put('archived',get_row(b,l,'archivedingredients',i) IS NOT NULL);RETURN o;
+    SELECT * INTO x FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND id=i;o.put('id',x.id);o.put('name',x.name);o.put('unit',x.unit_id);o.put('quantity',x.quantity);o.put('unitCost',x.unit_cost);o.put('minStock',x.min_stock);o.put('alertBaseQuantity',x.alert_base_quantity);IF x.alert_percent IS NOT NULL THEN o.put('alertPercent',x.alert_percent);END IF;o.put('revision',x.version);o.put('stage',x.stock_stage);o.put('sourceId',x.source_id);o.put('archived',get_row(b,l,'archivedingredients',i) IS NOT NULL);RETURN o;
   EXCEPTION WHEN NO_DATA_FOUND THEN alliance_security.fail(404,'NOT_FOUND','Insumo no disponible en esta sucursal.');RETURN NULL;END;
   PROCEDURE raw_move(u VARCHAR2,b VARCHAR2,l VARCHAR2,i VARCHAR2,ingredient VARCHAR2,q NUMBER,k VARCHAR2,ref VARCHAR2) IS before_value NUMBER;after_value NUMBER;cost_value NUMBER;n NUMBER;BEGIN
     SELECT COUNT(*) INTO n FROM alliance_raw_movements WHERE business_id=b AND location_id=l AND id=i;IF n>0 THEN alliance_security.fail(409,'DUPLICATE_OPERATION','El movimiento ya existe.');END IF;
@@ -1077,6 +1120,7 @@ END;!';
     IF after_value<0 AND n=0 THEN alliance_security.fail(409,'INSUFFICIENT_STOCK','No hay insumos aliñados suficientes para preparación. Traslada existencias desde la macro.');END IF;
     INSERT INTO alliance_raw_movements(business_id,location_id,id,ingredient_id,actor_user_id,delta,stock_before,stock_after,unit_cost,kind,reference,allow_negative)VALUES(b,l,i,ingredient,u,ROUND(q,8),before_value,after_value,cost_value,k,SUBSTRB(ref,1,80),n);
     UPDATE alliance_raw_stock SET quantity=after_value,version=version+1 WHERE business_id=b AND location_id=l AND id=ingredient;
+    IF q>0 THEN alliance_materials.refresh_alerts(b,l,ingredient,before_value);END IF;
     IF q>0 OR k IN('out','adjustment') THEN alliance_material_ledger.record_move(u,b,l,i,ingredient,q,before_value,after_value,cost_value,k,ref);END IF;
   EXCEPTION WHEN NO_DATA_FOUND THEN alliance_security.fail(409,'STOCK_MISSING','Registra y abastece los insumos de la receta.');END;
   FUNCTION open_cash(b VARCHAR2,l VARCHAR2) RETURN JSON_OBJECT_T IS BEGIN
@@ -1123,7 +1167,7 @@ END;!';
       ) LOOP o:=JSON_OBJECT_T();o.put('saleId',c.sale_id);o.put('sessionId',c.session_id);o.put('customerId',c.customer_id);o.put('day',c.visit_day);arr.append(o);END LOOP;
       model.put('crmSaleDays',arr);
     END IF;
-    arr:=JSON_ARRAY_T();IF sup OR finance OR (macro_enabled=1 AND (INSTR(p,',inventory.read,')>0 OR INSTR(p,',service.write,')>0)) THEN FOR x IN(SELECT id FROM alliance_raw_stock WHERE business_id=b AND location_id=l ORDER BY name) LOOP o:=raw_item(b,l,x.id);IF NOT private_costs OR (NOT stock AND NOT sup) THEN o.put('unitCost',0);END IF;arr.append(o);END LOOP;END IF;model.put('ingredients',arr);SELECT COUNT(*) INTO visits FROM locations WHERE business_id=b AND id=l AND slug IN('cafeteria','cocteleria','gcobarf');IF visits=1 THEN model.put('seasonedVersion',1);END IF;
+    arr:=JSON_ARRAY_T();IF sup OR finance OR (macro_enabled=1 AND (INSTR(p,',inventory.read,')>0 OR INSTR(p,',service.write,')>0)) THEN FOR x IN(SELECT id FROM alliance_raw_stock WHERE business_id=b AND location_id=l ORDER BY name) LOOP o:=raw_item(b,l,x.id);IF NOT private_costs OR (NOT stock AND NOT sup) THEN o.put('unitCost',0);END IF;arr.append(o);END LOOP;END IF;model.put('ingredients',arr);SELECT COUNT(*) INTO visits FROM locations WHERE business_id=b AND id=l AND slug IN('cafeteria','cocteleria');IF visits=1 THEN model.put('seasonedVersion',1);END IF;
     arr:=JSON_ARRAY_T();IF sup THEN FOR x IN(SELECT m.*,s.name,s.unit_id,v.full_name FROM alliance_raw_movements m JOIN alliance_raw_stock s ON s.business_id=m.business_id AND s.location_id=m.location_id AND s.id=m.ingredient_id JOIN users v ON v.business_id=m.business_id AND v.id=m.actor_user_id WHERE m.business_id=b AND m.location_id=l ORDER BY m.created_at DESC FETCH FIRST 1000 ROWS ONLY) LOOP o:=JSON_OBJECT_T();o.put('id',x.id);o.put('ingredientId',x.ingredient_id);o.put('name',x.name);o.put('unit',x.unit_id);o.put('delta',x.delta);o.put('before',x.stock_before);o.put('after',x.stock_after);IF private_costs THEN o.put('unitCost',x.unit_cost);ELSE o.put('unitCost',0);END IF;o.put('kind',x.kind);o.put('reference',x.reference);o.put('actorId',x.actor_user_id);o.put('actorName',x.full_name);o.put('at',TO_CHAR(x.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'));arr.append(o);END LOOP;END IF;model.put('materialMovements',arr);
     arr:=JSON_ARRAY_T();SELECT COUNT(*) INTO visits FROM locations WHERE business_id=b AND id=l AND slug='gcobarf';IF visits=1 AND stock THEN arr:=alliance_pos_store.list_documents(b,l,'op_materialhistory');END IF;model.put('materialHistory',arr);IF catalog_scope THEN arr:=alliance_material_ledger.recent(u,b,l);model.put('materialLedger',arr);model.put('materialLedgerAvailable',TRUE);model.put('materialLedgerPartial',arr.get_size>=200);model.put('materialCostsVisible',private_costs);END IF;
     o:=get_row(b,l,'settings','primary');IF o IS NULL THEN o:=JSON_OBJECT_T('{"cashRequired":false,"allowNegative":false}');END IF;model.put('settings',o);
@@ -1134,8 +1178,8 @@ END;!';
     r.put('docVersions',versions);r.put('docs',docs);IF stock THEN r.put('inventory',alliance_pos_store.inventory(b,l));ELSE r.put('inventory',JSON_ARRAY_T());END IF;
     history:=alliance_pos_store.document(b,l,'configuration','history');IF history IS NOT NULL AND history.has('income_cutoff') THEN cutoff:=FROM_TZ(TO_TIMESTAMP(history.get_string('income_cutoff'),'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),'UTC');r.put('incomeCutoff',history.get_string('income_cutoff'));END IF;arr:=JSON_ARRAY_T();IF INSTR(p,',sales.read,')>0 THEN FOR x IN(SELECT invoice_json,voided FROM alliance_pos_sales WHERE business_id=b AND location_id=l AND (cutoff IS NULL OR created_at>cutoff) ORDER BY created_at DESC FETCH FIRST 2000 ROWS ONLY) LOOP o:=JSON_OBJECT_T(x.invoice_json);o.put('voided',x.voided=1);arr.append(o);END LOOP;END IF;r.put('model',model);r.put('sales',arr);r.put('salesHistoryPartial',arr.get_size>=2000);IF catalog_scope THEN sales_text:=arr.to_clob;arr:=JSON_ARRAY_T();IF INSTR(p,',sales.read,')>0 THEN FOR c IN(SELECT d.id FROM alliance_pos_documents d JOIN JSON_TABLE(sales_text,'$[*]' COLUMNS(sale_id VARCHAR2(80) PATH '$.id')) j ON j.sale_id=d.id WHERE d.business_id=b AND d.location_id=l AND d.entity='op_tipclaims' AND JSON_VALUE(d.data_json,'$.allocatedMinor' RETURNING NUMBER)>0)LOOP arr.append(c.id);END LOOP;END IF;model.put('tipDistributedSaleIds',arr);END IF;
     -- Appointment payment states must not depend on the recent-sales download limit.
-    arr:=JSON_ARRAY_T();IF INSTR(p,',sales.read,')>0 THEN FOR delivery_row IN(SELECT sale.invoice_json FROM alliance_pos_sales sale JOIN alliance_pos_documents account ON account.business_id=sale.business_id AND account.location_id=sale.location_id AND account.entity='table_sessions' AND account.id=sale.session_id WHERE sale.business_id=b AND sale.location_id=l AND sale.voided=0 AND JSON_VALUE(account.data_json,'$.delivery_date') IS NOT NULL) LOOP arr.append(JSON_OBJECT_T(delivery_row.invoice_json));END LOOP;END IF;model.put('deliverySales',arr);r.put('model',model);IF catalog_scope THEN r.put('materialRevision',alliance_pos_store.report_revision(b,l));END IF;r.put('at',alliance_pos_store.stamp);IF alliance_gcobarf_access.restricted(u,b,l) THEN r:=alliance_gcobarf_access.redact(r);END IF;RETURN r;
-  E!') || TO_CLOB(q'!ND;
+    arr:=JSON_ARRAY_T();IF INSTR(p,',sales.read,')>0 THEN FOR delivery_row IN(SELECT sale.invoice_json FROM alliance_pos_sales sale JOIN alliance_pos_documents account ON account.business_id=sale.business_id AND account.location_id=sale.location_id AND account.entity='table_sessions' AND account.id=sale.session_id WHERE sale.business_id=b AND sale.location_id=l AND sale.voided=0 AND JSON_VALUE(account.data_json,'$.delivery_date') IS NOT NULL) LOOP arr.append(JSON_OBJECT_T(delivery_row.invoice_json));END LOOP;END IF;model.put('deliverySales',arr);r.put('model',model);IF catalog_scope THEN r.put('mat!') || TO_CLOB(q'!erialRevision',alliance_pos_store.report_revision(b,l));END IF;r.put('at',alliance_pos_store.stamp);IF alliance_gcobarf_access.restricted(u,b,l) THEN r:=alliance_gcobarf_access.redact(r);END IF;RETURN r;
+  END;
 END;!');
   EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE alliance_tips AUTHID DEFINER AS
  FUNCTION run_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) RETURN JSON_OBJECT_T;
@@ -1217,7 +1261,7 @@ END;!';
     FOR i IN 0..lines.get_size-1 LOOP
       part:=TREAT(lines.get(i) AS JSON_OBJECT_T);ing:=NULL;FOR j IN 0..ingredients.get_size-1 LOOP row_json:=TREAT(ingredients.get(j) AS JSON_OBJECT_T);IF row_json.get_string('id')=part.get_string('ingredientId') THEN ing:=row_json;EXIT;END IF;END LOOP;
       raw_id:=ing.get_string('stockId');IF raw_id IS NULL THEN alliance_security.fail(400,'PRODUCTION_MAPPING','Selecciona el insumo de la macro para '||ing.get_string('name')||'.');END IF;
-      IF metadata_only THEN SELECT NVL(MAX(id),raw_id) INTO raw_id FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND stock_stage='seasoned' AND (id=raw_id OR source_id=raw_id);ELSE raw_id:=alliance_seasoned.ensure_pair(b,l,raw_id);END IF;
+      IF metadata_only AND alliance_seasoned.enabled(b,l) THEN SELECT NVL(MAX(id),raw_id) INTO raw_id FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND stock_stage='seasoned' AND (id=raw_id OR source_id=raw_id);ELSE raw_id:=alliance_seasoned.ensure_pair(b,l,raw_id);END IF;
       raw:=alliance_operations.raw_item(b,l,raw_id);IF raw IS NULL OR (raw.get_boolean('archived') AND NOT metadata_only) THEN alliance_security.fail(400,'PRODUCTION_MAPPING','Insumo no disponible en la macro.');END IF;
       q:=alliance_operations.convert_quantity(CASE WHEN part.has('initialQuantity') THEN part.get_number('initialQuantity') ELSE part.get_number('quantity')/alliance_yield.factor(part) END,part.get_string('unit'),raw.get_string('unit'));add_delta(needed,raw_id,q);IF part.has('initialQuantity') AND part.get_number('quantity')<=0 THEN alliance_security.fail(400,'COSTING_INPUT','El peso final debe ser mayor que cero para calcular el costo con merma.');END IF;cost_value:=cost_value+q*raw.get_number('unitCost')*CASE WHEN part.has('initialQuantity') THEN part.get_number('initialQuantity')/part.get_number('quantity') ELSE 1 END;
     END LOOP;
@@ -2241,9 +2285,22 @@ END;!');
     FOR i IN 0..parts.get_size-1 LOOP part:=TREAT(parts.get(i) AS JSON_OBJECT_T);raw:=alliance_operations.raw_item(b,l,part.get_string('ingredientId'));IF raw.get_boolean('archived') THEN RETURN 0;END IF;per_unit:=alliance_operations.convert_quantity(part.get_number('quantity'),part.get_string('unit'),raw.get_string('unit'));IF per_unit>0 THEN value:=LEAST(value,FLOOR((GREATEST(0,raw.get_number('quantity')-held_quantity(b,l,raw.get_string('id')))+0.00000001)/per_unit));END IF;END LOOP;
     RETURN CASE WHEN value=1e30 THEN 0 ELSE value END;
   END;
+  PROCEDURE refresh_alerts(b VARCHAR2,l VARCHAR2,ingredient VARCHAR2,before_quantity NUMBER) IS
+    recipe JSON_OBJECT_T;parts JSON_ARRAY_T;part JSON_OBJECT_T;raw JSON_OBJECT_T;product_id VARCHAR2(36);prior_capacity NUMBER;current_value NUMBER;per_unit NUMBER;balance NUMBER;affected BOOLEAN;
+  BEGIN
+    FOR x IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='op_recipes' AND JSON_VALUE(data_json,'$.managed')='true') LOOP
+      recipe:=JSON_OBJECT_T(x.data_json);parts:=recipe.get_array('lines');prior_capacity:=1e30;affected:=FALSE;product_id:=recipe.get_string('productId');
+      FOR j IN 0..parts.get_size-1 LOOP part:=TREAT(parts.get(j) AS JSON_OBJECT_T);raw:=alliance_operations.raw_item(b,l,part.get_string('ingredientId'));per_unit:=alliance_operations.convert_quantity(part.get_number('quantity'),part.get_string('unit'),raw.get_string('unit'));
+        IF raw.get_string('id')=ingredient THEN balance:=before_quantity;affected:=TRUE;ELSE balance:=raw.get_number('quantity');END IF;
+        IF per_unit>0 THEN prior_capacity:=LEAST(prior_capacity,FLOOR((GREATEST(0,balance-held_quantity(b,l,raw.get_string('id')))+0.00000001)/per_unit));END IF;
+      END LOOP;
+      IF affected THEN current_value:=recipe_capacity(b,l,recipe);IF current_value>prior_capacity THEN UPDATE alliance_pos_stock SET alert_base_quantity=current_value,alert_percent=alert_percent WHERE business_id=b AND location_id=l AND product_id=refresh_alerts.product_id;END IF;END IF;
+    END LOOP;
+  END;
   PROCEDURE capacity_entry(u VARCHAR2,b VARCHAR2,l VARCHAR2,product_id VARCHAR2,job VARCHAR2,before_capacity NUMBER,recipe JSON_OBJECT_T) IS
     details JSON_OBJECT_T:=JSON_OBJECT_T();items JSON_ARRAY_T:=JSON_ARRAY_T();parts JSON_ARRAY_T:=recipe.get_array('lines');part JSON_OBJECT_T;raw JSON_OBJECT_T;o JSON_OBJECT_T;after_capacity NUMBER:=recipe_capacity(b,l,recipe);event_value VARCHAR2(160):='RECIPE-'||alliance_security.hash_text(job);
   BEGIN
+    IF after_capacity>before_capacity THEN UPDATE alliance_pos_stock SET alert_base_quantity=after_capacity,alert_percent=alert_percent WHERE business_id=b AND location_id=l AND product_id=capacity_entry.product_id;END IF;
     FOR i IN 0..parts.get_size-1 LOOP part:=TREAT(parts.get(i) AS JSON_OBJECT_T);raw:=alliance_operations.raw_item(b,l,part.get_string('ingredientId'));o:=JSON_OBJECT_T();o.put('ingredientId',raw.get_string('id'));o.put('name',raw.get_string('name'));o.put('unit',raw.get_string('unit'));o.put('available',GREATEST(0,raw.get_number('quantity')-held_quantity(b,l,raw.get_string('id'))));o.put('perPreparation',alliance_operations.convert_quantity(part.get_number('quantity'),part.get_string('unit'),raw.get_string('unit')));items.append(o);END LOOP;
     details.put('stockBasis','capacity');details.put('capacityBefore',before_capacity);details.put('capacityAfter',after_capacity);details.put('ingredients',items);details.put('recipeId',recipe.get_string('recipeId'));
     INSERT INTO alliance_pos_movements(business_id,location_id,id,product_id,actor_user_id,delta,stock_before,stock_after,cost_minor,kind,reference,allow_negative)VALUES(b,l,event_value,product_id,u,0,0,0,0,'CAPACIDAD_RECETA','Registro desde costeo',0);
@@ -2360,7 +2417,7 @@ END;!');
       IF NOT alliance_security.location_owner(u,b,l) THEN alliance_security.fail(403,'FORBIDDEN','Solo un jefe puede eliminar insumos.');END IF;
       IF command_value='materials_delete' THEN raw:=retirement_target(b,l,p);retire_ingredient(u,b,l,raw,job);
       ELSE
-        alliance_security.keys_only(p,'ingredients');retirements:=p.get_array('ingredients');IF retirements IS NULL OR retirements.get_size<1 OR retirements.get_size>200 THEN alliance_security.fail(400,'INVALID_INPUT','Selecciona entre 1 y 200 insumos para eliminar.');END IF;
+        alliance_security.keys_only(p,'ingredients');retirements:=p.get_array('ingredients');IF retirements IS NULL OR retirements.get_size<1 OR retirements.get_size>200 THEN alliance_security.fail(400,'INVALID_INPUT','Selecciona entre 1 y 200 insumos para eliminar.')!') || TO_CLOB(q'!;END IF;
         -- Validate the whole selection under one scope lock before changing it.
         FOR i IN 0..retirements.get_size-1 LOOP
           IF NOT retirements.get(i).is_object THEN alliance_security.fail(400,'INVALID_INPUT','Revisa los insumos seleccionados.');END IF;row_json:=TREAT(retirements.get(i) AS JSON_OBJECT_T);raw:=retirement_target(b,l,row_json,TRUE);raw_id:=raw.get_string('id');IF INSTR(seen_retirements,'|'||raw_id||'|')>0 THEN alliance_security.fail(400,'INVALID_INPUT','Hay un insumo repetido en la seleccion.');END IF;seen_retirements:=seen_retirements||raw_id||'|';
@@ -2374,7 +2431,7 @@ END;!');
       IF slug_value='gcobarf' AND NOT alliance_security.location_owner(u,b,l) THEN alliance_security.fail(403,'FORBIDDEN','Solo el jefe puede modificar los insumos de GCOBARF.');END IF;
       id_value:=CASE WHEN command_value='materials_save' THEN p.get_string('id') ELSE p.get_string('ingredientId') END;
       SELECT COUNT(*) INTO n FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND id=id_value;IF n>0 THEN history_before:=alliance_operations.raw_item(b,l,id_value);END IF;
-    END !') || TO_CLOB(q'!IF;
+    END IF;
     IF slug_value IN('cafeteria','cocteleria') AND command_value IN('materials_save','materials_adjust','materials_delete') THEN SELECT COUNT(*) INTO n FROM alliance_material_entries WHERE business_id=b AND location_id=l AND id=alliance_security.hash_text('movement:'||job);IF n>0 THEN alliance_security.fail(409,'DUPLICATE_OPERATION','El movimiento ya fue registrado.');END IF;END IF;
     IF slug_value IN('cafeteria','cocteleria') AND command_value IN('materials_save','materials_adjust') AND p.has('totalCost') AND NOT alliance_material_ledger.allowed(u,b,l) THEN alliance_security.fail(403,'FORBIDDEN','Solo los jefes pueden registrar o cambiar costos de insumos.');END IF;
     IF command_value='materials_season' THEN alliance_seasoned.transfer_stock(u,b,l,p,job);RETURN alliance_operations.snapshot(u,b,l);ELSIF command_value='materials_empty' THEN id_value:=l;
@@ -2425,7 +2482,7 @@ END;!');
         END IF;
       END IF;
     ELSIF command_value='materials_save' THEN
-      alliance_security.keys_only(p,'id,revision,name,unit,minStock,quantity,totalCost');id_value:=alliance_security.text_value(p,'id',80,'^[a-zA-Z0-9_-]+$');name_value:=alliance_security.text_value(p,'name',160);unit_value:=alliance_security.text_value(p,'unit',12);q:=alliance_operations.convert_quantity(1,unit_value,unit_value);rev:=alliance_operations.numeric_value(p,'revision');q:=alliance_operations.numeric_value(p,'minStock');
+      alliance_security.keys_only(p,'id,revision,name,unit,minStock,alertPercent,quantity,totalCost');id_value:=alliance_security.text_value(p,'id',80,'^[a-zA-Z0-9_-]+$');name_value:=alliance_security.text_value(p,'name',160);unit_value:=alliance_security.text_value(p,'unit',12);q:=alliance_operations.convert_quantity(1,unit_value,unit_value);rev:=alliance_operations.numeric_value(p,'revision');IF p.has('alertPercent') THEN q:=alliance_operations.numeric_value(p,'alertPercent',0,100);ELSE q:=alliance_operations.numeric_value(p,'minStock');END IF;
       SELECT COUNT(*) INTO n FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND id=id_value;
       IF n=0 THEN IF rev<>0 THEN alliance_security.fail(409,'VERSION_CONFLICT','El insumo cambio.');END IF;ELSE old:=alliance_operations.raw_item(b,l,id_value);IF old.get_string('stage')='seasoned' THEN alliance_security.fail(400,'SEASONED_TRANSFER_ONLY','Las cantidades y costos aliñados se actualizan mediante traslados.');END IF;IF old.get_number('revision')<>rev THEN alliance_security.fail(409,'VERSION_CONFLICT','El insumo cambio. Actualiza antes de guardar.');END IF;IF old.get_string('unit')<>unit_value THEN IF slug_value<>'gcobarf' OR alliance_seasoned.enabled(b,l) THEN alliance_security.fail(409,'VERSION_CONFLICT','Conserva la unidad del insumo.');END IF;change_unit(b,l,id_value,old.get_string('unit'),unit_value);old:=alliance_operations.raw_item(b,l,id_value);END IF;END IF;
       IF old IS NOT NULL AND old.get_boolean('archived') THEN alliance_security.fail(409,'MATERIALS_MISSING','El insumo esta retirado de la macro.');END IF;
@@ -2433,8 +2490,9 @@ END;!');
       IF p.has('quantity') THEN delta_quantity:=ROUND(alliance_operations.numeric_value(p,'quantity'),8)-target_quantity;ELSE delta_quantity:=0;END IF;
       SELECT COUNT(*) INTO n FROM alliance_raw_stock x WHERE x.business_id=b AND x.location_id=l AND x.id<>id_value AND x.stock_stage='raw' AND LOWER(TRIM(x.name))=LOWER(TRIM(name_value)) AND x.unit_id=unit_value AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents a WHERE a.business_id=b AND a.location_id=l AND a.entity='op_archivedingredients' AND a.id=x.id);IF n>0 THEN alliance_security.fail(409,'DUPLICATE_MATERIAL','Ya existe este insumo en la macro.');END IF;
       MERGE INTO alliance_raw_stock x USING(SELECT id_value id FROM dual)y ON(x.business_id=b AND x.location_id=l AND x.id=y.id) WHEN MATCHED THEN UPDATE SET name=name_value,min_stock=q,version=version+1 WHEN NOT MATCHED THEN INSERT(business_id,location_id,id,name,unit_id,min_stock)VALUES(b,l,id_value,name_value,unit_value,q);
+      IF p.has('alertPercent') THEN UPDATE alliance_raw_stock SET alert_percent=q WHERE business_id=b AND location_id=l AND id=id_value;END IF;
       IF slug_value IN('gcobarf','cafeteria','cocteleria') AND p.has('totalCost') THEN cost_value:=alliance_operations.numeric_value(p,'totalCost');q:=target_quantity+delta_quantity;IF q=0 AND cost_value<>0 THEN alliance_security.fail(400,'INVALID_INPUT','Sin existencias, el costo total debe ser cero.');END IF;UPDATE alliance_raw_stock SET unit_cost=CASE WHEN q>0 THEN cost_value/q ELSE 0 END WHERE business_id=b AND location_id=l AND id=id_value;END IF;
-      IF delta_quantity<>0 THEN alliance_operations.raw_move(u,b,l,job,id_value,delta_quantity,'adjustment',CASE WHEN old IS NULL THEN 'Existencia inicial' ELSE 'Correccion de existencia al editar' END);END IF;IF alliance_seasoned.enabled(b,l) THEN raw_id:=alliance_seasoned.ensure_pair(b,l,id_value);raw_id:=NULL;END IF;guard_open(b,l);
+      IF delta_quantity<>0 THEN alliance_operations.raw_move(u,b,l,job,id_value,delta_quantity,'adjustment',CASE WHEN old IS NULL THEN 'Existencia inicial' ELSE 'Correccion de existencia al editar' END);END IF;IF delta_quantity<>0 AND p.has('quantity') THEN UPDATE alliance_raw_stock SET alert_base_quantity=GREATEST(quantity,0),alert_percent=alert_percent WHERE business_id=b AND location_id=l AND id=id_value;END IF;IF alliance_seasoned.enabled(b,l) THEN raw_id:=alliance_seasoned.ensure_pair(b,l,id_value);raw_id:=NULL;END IF;guard_open(b,l);
     ELSIF command_value='materials_adjust' THEN
       alliance_security.keys_only(p,'ingredientId,quantity,unit,kind,totalCost,reason,expectedRevision');raw_id:=alliance_security.text_value(p,'ingredientId',80);raw:=alliance_operations.raw_item(b,l,raw_id);IF raw.get_string('stage')='seasoned' THEN alliance_security.fail(400,'SEASONED_TRANSFER_ONLY','Usa traer o devolver para mover los insumos aliñados.');END IF;IF p.has('expectedRevision') AND alliance_operations.numeric_value(p,'expectedRevision')<>raw.get_number('revision') THEN alliance_security.fail(409,'VERSION_CONFLICT','Las existencias o su costo cambiaron. Actualiza antes de guardar esta entrada.');END IF;IF slug_value='gcobarf' AND CASE WHEN p.get_string('unit')='unit' THEN 'u' ELSE p.get_string('unit') END<>raw.get_string('unit') THEN alliance_security.fail(400,'INVALID_INPUT','Conserva la unidad guardada del insumo.');END IF;q:=alliance_operations.convert_quantity(alliance_operations.numeric_value(p,'quantity',0.00000001),p.get_string('unit'),raw.get_string('unit'));IF p.has('totalCost') OR slug_value NOT IN('cafeteria','cocteleria') THEN cost_value:=alliance_operations.numeric_value(p,'totalCost');ELSE cost_value:=q*raw.get_number('unitCost');END IF;
       IF p.has('reason') AND NOT p.get('reason').is_null THEN IF NOT p.get('reason').is_string OR LENGTH(p.get_string('reason'))>300 THEN alliance_security.fail(400,'INVALID_INPUT','Revisa el motivo del movimiento.');END IF;END IF;name_value:=NVL(TRIM(p.get_string('reason')),CASE WHEN p.get_string('kind')='in' THEN 'Entrada de insumos' ELSE 'Retiro de insumos' END);
@@ -2469,7 +2527,7 @@ END;!');
   PROCEDURE sync_processing(u VARCHAR2,b VARCHAR2,l VARCHAR2,old_model JSON_OBJECT_T,new_model JSON_OBJECT_T,revision_value NUMBER) IS
     before_rows JSON_ARRAY_T;after_rows JSON_ARRAY_T;old_recipe JSON_OBJECT_T;new_recipe JSON_OBJECT_T;row_json JSON_OBJECT_T;linked JSON_OBJECT_T;p JSON_OBJECT_T;result_json JSON_OBJECT_T;maps JSON_ARRAY_T;
   BEGIN
-    IF old_model IS NULL THEN RETURN;END IF;before_rows:=old_model.get_array('recipes');after_rows:=new_model.get_array('recipes');
+    IF old_model IS NULL THEN RETURN;END IF;before_rows:=old_model.get_array('recipes');aft!') || TO_CLOB(q'!er_rows:=new_model.get_array('recipes');
     FOR x IN(SELECT d.data_json FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='op_recipes' AND JSON_VALUE(d.data_json,'$.managed')='true' AND EXISTS(SELECT 1 FROM alliance_pos_documents product WHERE product.business_id=d.business_id AND product.location_id=d.location_id AND product.entity='menu_items' AND product.id=JSON_VALUE(d.data_json,'$.productId'))) LOOP
       linked:=JSON_OBJECT_T(x.data_json);old_recipe:=NULL;new_recipe:=NULL;
       FOR j IN 0..before_rows.get_size-1 LOOP row_json:=TREAT(before_rows.get(j) AS JSON_OBJECT_T);IF row_json.get_string('id')=linked.get_string('recipeId') THEN old_recipe:=row_json;EXIT;END IF;END LOOP;
@@ -2484,9 +2542,9 @@ END;!');
     END LOOP;
   END;
   PROCEDURE processing_prices(b VARCHAR2,l VARCHAR2,old_model JSON_OBJECT_T,new_model IN OUT JSON_OBJECT_T) IS
-    before_rows JSON_ARRAY_T;after_rows JSON_ARRAY_T;ingredients JSON_ARRAY_T;maps JSON_ARRAY_T;old_recipe JSON_OBJECT_T;new_recipe JSON_OBJECT_T;linked JSON_OBJECT_T;row_json JSON_OBJECT_T;mapping JSON_OBJECT_T;ing JSON_OBJECT_T;raw JSON_OBJECT_T;price_value NUMBER;gco NUMBER;raw_cost NUMBER;stock_id VARCHAR2(80);ingredient_name VARCHAR2(160);ingredient_unit VARCHAR2(12);target_unit VARCHAR2(12);recipe_l!') || TO_CLOB(q'!ines JSON_ARRAY_T;part JSON_OBJECT_T;
+    before_rows JSON_ARRAY_T;after_rows JSON_ARRAY_T;ingredients JSON_ARRAY_T;maps JSON_ARRAY_T;old_recipe JSON_OBJECT_T;new_recipe JSON_OBJECT_T;linked JSON_OBJECT_T;row_json JSON_OBJECT_T;mapping JSON_OBJECT_T;ing JSON_OBJECT_T;raw JSON_OBJECT_T;price_value NUMBER;gco NUMBER;raw_cost NUMBER;stock_id VARCHAR2(80);ingredient_name VARCHAR2(160);ingredient_unit VARCHAR2(12);target_unit VARCHAR2(12);recipe_lines JSON_ARRAY_T;part JSON_OBJECT_T;
   BEGIN
-    SELECT COUNT(*),NVL(MAX(CASE WHEN slug IN('cafeteria','cocteleria') THEN 1 ELSE 0 END),0) INTO gco,raw_cost FROM locations WHERE business_id=b AND id=l AND slug IN('cafeteria','cocteleria','gcobarf');
+    SELECT COUNT(*),NVL(MAX(CASE WHEN slug IN('cafeteria','cocteleria','gcobarf') THEN 1 ELSE 0 END),0) INTO gco,raw_cost FROM locations WHERE business_id=b AND id=l AND slug IN('cafeteria','cocteleria','gcobarf');
     IF gco=1 THEN
       ingredients:=new_model.get_array('ingredients');
       FOR i IN 0..ingredients.get_size-1 LOOP
@@ -2519,7 +2577,7 @@ END;!');
 END;!');
   EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE BODY alliance_seasoned AS
   FUNCTION enabled(b VARCHAR2,l VARCHAR2) RETURN BOOLEAN IS n NUMBER;BEGIN
-    SELECT COUNT(*) INTO n FROM locations WHERE business_id=b AND id=l AND slug IN('cafeteria','cocteleria','gcobarf');RETURN n=1;
+    SELECT COUNT(*) INTO n FROM locations WHERE business_id=b AND id=l AND slug IN('cafeteria','cocteleria');RETURN n=1;
   END;
   FUNCTION prepared_id(raw_id VARCHAR2) RETURN VARCHAR2 DETERMINISTIC IS h NUMBER:=0;BEGIN
     FOR i IN 1..LENGTH(raw_id) LOOP h:=MOD(h*31+ASCII(SUBSTR(raw_id,i,1)),4294967296);END LOOP;
@@ -2587,6 +2645,47 @@ END;!';
   EXECUTE IMMEDIATE q'!BEGIN
   FOR x IN(SELECT business_id,id FROM locations WHERE slug IN('cafeteria','cocteleria','gcobarf')) LOOP alliance_seasoned.upgrade_scope(x.business_id,x.id);END LOOP;
 END;!';
+  EXECUTE IMMEDIATE q'!-- GCoBarF uses its normal macro. Preserve total material value and finished
+-- batches; only current recipe/preparation links change. Retired items stay retired.
+DECLARE
+ pairs JSON_OBJECT_T;doc JSON_OBJECT_T;marker JSON_OBJECT_T;value_json CLOB;quantity_value NUMBER;cost_value NUMBER;source_id VARCHAR2(80);shadow_id VARCHAR2(80);previous_revision NUMBER;before_value NUMBER;after_value NUMBER;
+ FUNCTION remap(e JSON_ELEMENT_T) RETURN JSON_ELEMENT_T IS o JSON_OBJECT_T;a JSON_ARRAY_T;keys_value JSON_KEY_LIST;k VARCHAR2(100);v VARCHAR2(80);
+ BEGIN
+  IF e IS NULL THEN RETURN e;END IF;
+  IF e.is_object THEN o:=TREAT(e AS JSON_OBJECT_T);keys_value:=o.get_keys;
+   FOR j IN 1..keys_value.COUNT LOOP k:=keys_value(j);
+    IF k IN('stockId','ingredientId') AND o.get(k).is_string THEN v:=o.get_string(k);IF pairs.has(v) THEN o.put(k,pairs.get_string(v));END IF;
+    ELSE o.put(k,remap(o.get(k)));END IF;
+   END LOOP;RETURN o;
+  ELSIF e.is_array THEN a:=TREAT(e AS JSON_ARRAY_T);FOR j IN 0..a.get_size-1 LOOP a.put(j,remap(a.get(j)),TRUE);END LOOP;RETURN a;
+  END IF;RETURN e;
+ END;
+BEGIN
+ FOR scope IN(SELECT business_id,id FROM locations WHERE slug='gcobarf') LOOP
+  alliance_pos_store.lock_scope(scope.business_id,scope.id);
+  IF alliance_pos_store.document(scope.business_id,scope.id,'op_migrations','gcobarf-raw-v1') IS NOT NULL THEN CONTINUE;END IF;
+  SELECT NVL(SUM(quantity*unit_cost),0) INTO before_value FROM alliance_raw_stock WHERE business_id=scope.business_id AND location_id=scope.id;
+  pairs:=JSON_OBJECT_T();
+  FOR x IN(SELECT s.id,s.source_id,s.quantity,s.unit_cost,s.unit_id,r.unit_id raw_unit FROM alliance_raw_stock s JOIN alliance_raw_stock r ON r.business_id=s.business_id AND r.location_id=s.location_id AND r.id=s.source_id WHERE s.business_id=scope.business_id AND s.location_id=scope.id AND s.stock_stage='seasoned' AND r.stock_stage='raw' AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents d WHERE d.business_id=s.business_id AND d.location_id=s.location_id AND d.entity='op_archivedingredients' AND d.id IN(s.id,r.id))) LOOP
+   source_id:=x.source_id;shadow_id:=x.id;pairs.put(shadow_id,source_id);
+   IF x.quantity>0 THEN
+    quantity_value:=alliance_operations.convert_quantity(x.quantity,x.unit_id,x.raw_unit);cost_value:=x.quantity*x.unit_cost;
+    UPDATE alliance_raw_stock SET unit_cost=(quantity*unit_cost+cost_value)/(quantity+quantity_value),quantity=quantity+quantity_value,version=version+1 WHERE business_id=scope.business_id AND location_id=scope.id AND id=source_id;
+    UPDATE alliance_raw_stock SET quantity=0,version=version+1 WHERE business_id=scope.business_id AND location_id=scope.id AND id=shadow_id;
+   END IF;
+  END LOOP;
+  FOR x IN(SELECT entity,id,data_json FROM alliance_pos_documents WHERE business_id=scope.business_id AND location_id=scope.id AND (entity='op_recipes' OR entity='costing' AND id='primary' OR entity='op_preparations' AND JSON_VALUE(data_json,'$.status')='active')) LOOP
+   doc:=TREAT(remap(JSON_OBJECT_T(x.data_json)) AS JSON_OBJECT_T);value_json:=doc.to_clob;
+   IF DBMS_LOB.COMPARE(value_json,x.data_json)<>0 THEN
+    IF x.entity='costing' THEN previous_revision:=doc.get_number('revision');IF alliance_pos_store.document(scope.business_id,scope.id,'costing_history',TO_CHAR(previous_revision)) IS NULL THEN alliance_pos_store.put_document(scope.business_id,scope.id,'costing_history',TO_CHAR(previous_revision),JSON_OBJECT_T(x.data_json));END IF;doc.put('revision',previous_revision+1);doc.put('updatedAt',alliance_pos_store.stamp);END IF;
+    alliance_pos_store.put_document(scope.business_id,scope.id,x.entity,x.id,doc);
+   END IF;
+  END LOOP;
+  SELECT NVL(SUM(quantity*unit_cost),0) INTO after_value FROM alliance_raw_stock WHERE business_id=scope.business_id AND location_id=scope.id;
+  IF ABS(after_value-before_value)>GREATEST(0.01,ABS(before_value)*0.00000001) THEN RAISE_APPLICATION_ERROR(-20002,'La reorganizacion debe conservar el valor total de insumos.');END IF;
+  marker:=JSON_OBJECT_T();marker.put('completedAt',alliance_pos_store.stamp);marker.put('mapping',pairs);alliance_pos_store.put_document(scope.business_id,scope.id,'op_migrations','gcobarf-raw-v1',marker);
+ END LOOP;
+END;!';
   EXECUTE IMMEDIATE q'!CREATE OR REPLACE PACKAGE alliance_notices AUTHID DEFINER AS
  PROCEDURE changed(b VARCHAR2,l VARCHAR2);
  PROCEDURE login_event(u VARCHAR2,b VARCHAR2,l VARCHAR2);
@@ -2621,7 +2720,7 @@ END;!';
  BEGIN
   items:=JSON_ARRAY_T();
   FOR x IN(SELECT s.* FROM alliance_raw_stock s WHERE s.business_id=b AND s.location_id=l AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='op_archivedingredients' AND d.id=s.id)) LOOP
-   o:=JSON_OBJECT_T();o.put('id',x.id);o.put('name',x.name);o.put('unit',x.unit_id);o.put('quantity',x.quantity);o.put('minStock',x.min_stock);items.append(o);
+   o:=JSON_OBJECT_T();o.put('id',x.id);o.put('name',x.name);o.put('unit',x.unit_id);o.put('quantity',x.quantity);o.put('minStock',x.min_stock);o.put('stage',x.stock_stage);o.put('sourceId',x.source_id);o.put('alertBaseQuantity',x.alert_base_quantity);IF x.alert_percent IS NOT NULL THEN o.put('alertPercent',x.alert_percent);END IF;items.append(o);
   END LOOP;model.put('ingredients',items);
   model.put('recipes',alliance_pos_store.list_documents(b,l,'op_recipes'));model.put('productions',alliance_pos_store.list_documents(b,l,'op_productions'));
   items:=JSON_ARRAY_T();FOR x IN(SELECT d.data_json FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='op_preparations' AND EXISTS(SELECT 1 FROM alliance_pos_documents s WHERE s.business_id=b AND s.location_id=l AND s.entity='table_sessions' AND s.id=JSON_VALUE(d.data_json,'$.sessionId') AND JSON_VALUE(s.data_json,'$.status')='open'))LOOP items.append(JSON_OBJECT_T(x.data_json));END LOOP;model.put('preparations',items);
@@ -2630,7 +2729,7 @@ END;!';
   END LOOP;docs.put('menu_items',items);
   items:=JSON_ARRAY_T();FOR x IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='table_sessions' AND JSON_VALUE(data_json,'$.status')='open')LOOP items.append(JSON_OBJECT_T(x.data_json));END LOOP;docs.put('table_sessions',items);
   items:=JSON_ARRAY_T();FOR x IN(SELECT d.data_json FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='session_items' AND JSON_VALUE(d.data_json,'$.status')<>'cancelled' AND EXISTS(SELECT 1 FROM alliance_pos_documents s WHERE s.business_id=b AND s.location_id=l AND s.entity='table_sessions' AND s.id=JSON_VALUE(d.data_json,'$.session_id') AND JSON_VALUE(s.data_json,'$.status')='open'))LOOP items.append(JSON_OBJECT_T(x.data_json));END LOOP;docs.put('session_items',items);
-  items:=JSON_ARRAY_T();FOR x IN(SELECT product_id,stock FROM alliance_pos_stock WHERE business_id=b AND location_id=l)LOOP o:=JSON_OBJECT_T();o.put('productId',x.product_id);o.put('stock',x.stock);items.append(o);END LOOP;r.put('inventory',items);
+  items:=JSON_ARRAY_T();FOR x IN(SELECT product_id,stock,min_stock,alert_percent,alert_base_quantity FROM alliance_pos_stock WHERE business_id=b AND location_id=l)LOOP o:=JSON_OBJECT_T();o.put('productId',x.product_id);o.put('stock',x.stock);o.put('minStock',x.min_stock);o.put('alertBaseQuantity',x.alert_base_quantity);IF x.alert_percent IS NOT NULL THEN o.put('alertPercent',x.alert_percent);END IF;items.append(o);END LOOP;r.put('inventory',items);
   FOR x IN(SELECT id,dimension,factor FROM units_of_measure)LOOP o:=JSON_OBJECT_T();o.put('id',x.id);o.put('dimension',x.dimension);o.put('factor',x.factor);units.append(o);END LOOP;
   r.put('units',units);r.put('model',model);r.put('docs',docs);RETURN r;
  END;
@@ -2816,7 +2915,7 @@ END;!';
   BEGIN IF e IS NULL THEN RETURN e;END IF;IF e.is_object THEN o:=TREAT(e AS JSON_OBJECT_T);IF o.get_string('ingredientId') IS NOT NULL AND ids.has(o.get_string('ingredientId')) AND o.has('unit') AND o.has('quantity') THEN unit_value:=o.get_string('unit');o.put('quantity',convert_value(o.get_number('quantity'),unit_value));o.put('unit',new_unit);END IF;keys_value:=o.get_keys;FOR i IN 1..keys_value.COUNT LOOP k:=keys_value(i);o.put(k,rewrite(o.get(k)));END LOOP;RETURN o;ELSIF e.is_array THEN a:=TREAT(e AS JSON_ARRAY_T);FOR i IN 0..a.get_size-1 LOOP a.put(i,rewrite(a.get(i)),TRUE);END LOOP;RETURN a;END IF;RETURN e;END;
  BEGIN
   IF NOT alliance_security.location_owner(u,b,l) THEN alliance_security.fail(403,'CHIEF_ONLY','Solo el jefe puede editar la unidad de los insumos.');END IF;
-  alliance_security.require_location(u,b,l,'inventory.write');alliance_pos_store.lock_scope(b,l);alliance_security.keys_only(p,'id,revision,name,unit,quantity,minStock,totalCost,unitFactor');raw_id:=alliance_security.text_value(p,'id',80);raw:=alliance_operations.raw_item(b,l,raw_id);
+  alliance_security.require_location(u,b,l,'inventory.write');alliance_pos_store.lock_scope(b,l);alliance_security.keys_only(p,'id,revision,name,unit,quantity,minStock,alertPercent,totalCost,unitFactor');raw_id:=alliance_security.text_value(p,'id',80);raw:=alliance_operations.raw_item(b,l,raw_id);
   IF raw.get_boolean('archived') OR raw.get_string('stage')='seasoned' THEN alliance_security.fail(409,'MATERIALS_MISSING','Edita el insumo crudo activo de la macro. Su preparado conserva el mismo vinculo.');END IF;
   IF raw.get_number('revision')<>alliance_operations.numeric_value(p,'revision') THEN alliance_security.fail(409,'VERSION_CONFLICT','El insumo cambio. Actualiza antes de editar la unidad.');END IF;
   old_unit:=raw.get_string('unit');new_unit:=alliance_security.text_value(p,'unit',12);SELECT dimension INTO dimension_old FROM units_of_measure WHERE id=old_unit;SELECT dimension INTO dimension_new FROM units_of_measure WHERE id=new_unit;
@@ -2946,10 +3045,10 @@ END;!';
     m:=saved.get_object('model');revision_value:=saved.get_number('revision');recipes:=m.get_array('recipes');ingredients:=m.get_array('ingredients');
     IF a='gcobarf_work_load' THEN
       alliance_security.keys_only(p,'');
-      FOR x IN(SELECT id FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND stock_stage='seasoned' ORDER BY name) LOOP ingredient:=alliance_operations.raw_item(b,l,x.id);IF NOT ingredient.get_boolean('archived') THEN item:=JSON_OBJECT_T();item.put('id',x.id);item.put('name',ingredient.get_string('name'));item.put('unit',ingredient.get_string('unit'));item.put('quantity',ingredient.get_number('quantity'));stocks.append(item);END IF;END LOOP;
+      FOR x IN(SELECT id FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND stock_stage='raw' ORDER BY name) LOOP ingredient:=alliance_operations.raw_item(b,l,x.id);IF NOT ingredient.get_boolean('archived') THEN item:=JSON_OBJECT_T();item.put('id',x.id);item.put('name',ingredient.get_string('name'));item.put('unit',ingredient.get_string('unit'));item.put('quantity',ingredient.get_number('quantity'));stocks.append(item);END IF;END LOOP;
       FOR i IN 0..recipes.get_size-1 LOOP r:=TREAT(recipes.get(i) AS JSON_OBJECT_T);recipe_id:=r.get_string('id');report:=alliance_operations.get_row(b,l,'productionReports',recipe_id);item:=JSON_OBJECT_T();item.put('id',recipe_id);item.put('name',r.get_string('name'));item.put('targetOutput',target_for(r,report));item.put('actualOutput',CASE WHEN report IS NULL THEN r.get_number('output') ELSE report.get_number('actualOutput') END);item.put('note',CASE WHEN report IS NULL THEN '' ELSE report.get_string('note') END);item.put('reportRevision',CASE WHEN report IS NULL THEN 0 ELSE report.get_number('revision') END);lines:=r.get_array('lines');out_lines:=JSON_ARRAY_T();
         FOR j IN 0..lines.get_size-1 LOOP line:=TREAT(lines.get(j) AS JSON_OBJECT_T);ingredient:=NULL;FOR z IN 0..ingredients.get_size-1 LOOP payload:=TREAT(ingredients.get(z) AS JSON_OBJECT_T);IF payload.get_string('id')=line.get_string('ingredientId') THEN ingredient:=payload;EXIT;END IF;END LOOP;
-          payload:=JSON_OBJECT_T();stock_id:=ingredient.get_string('stockId');IF stock_id IS NOT NULL THEN SELECT NVL(MAX(id),stock_id) INTO stock_id FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND stock_stage='seasoned' AND (id=stock_id OR source_id=stock_id);END IF;
+          payload:=JSON_OBJECT_T();stock_id:=ingredient.get_string('stockId');IF stock_id IS NOT NULL THEN SELECT NVL(MAX(id),stock_id) INTO stock_id FROM alliance_raw_stock WHERE business_id=b AND location_id=l AND stock_stage='raw' AND (id=stock_id OR source_id=stock_id);END IF;
           payload.put('stockId',stock_id);payload.put('name',ingredient.get_string('name'));payload.put('unit',line.get_string('unit'));payload.put('initialQuantity',CASE WHEN line.has('initialQuantity') THEN line.get_number('initialQuantity') ELSE line.get_number('quantity')/alliance_yield.factor(line) END);payload.put('quantity',line.get_number('quantity'));out_lines.append(payload);
         END LOOP;item.put('lines',out_lines);plans.append(item);
       END LOOP;result_value.put('revision',revision_value);result_value.put('plans',plans);result_value.put('ingredients',stocks);RETURN result_value;

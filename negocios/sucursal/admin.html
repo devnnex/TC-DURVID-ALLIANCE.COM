@@ -751,7 +751,7 @@
           <label>Costo unitario<input name="cost_price" type="text" value="$0" inputmode="numeric" autocomplete="off" data-currency-input></label>
           <label>Precio de venta<input name="sale_price" type="text" value="$0" inputmode="numeric" autocomplete="off" data-currency-input required></label>
           <label>Existencia actual<input name="stock" type="number" min="0" step="0.01" value="" inputmode="decimal" placeholder="Escribe la existencia"></label>
-          <label>Stock minimo<input name="min_stock" type="number" min="0" step="0.01" value="5" inputmode="decimal"></label>
+          <label>Avisar al llegar al (%)<input name="min_stock" type="number" min="0" max="100" step="any" value="0"><small>Porcentaje de la existencia total tras el último abastecimiento. 0 % desactiva el aviso de nivel bajo.</small></label>
           <label>Unidad<select name="unit"><option value="unidad">Unidad</option><option value="botella">Botella</option><option value="lata">Lata</option><option value="paquete">Paquete</option><option value="porcion">Porcion</option></select></label>
           <div class="check inventory-availability"><input name="is_available" type="checkbox" checked aria-label="Disponible para vender"><span>Disponible para vender</span></div>
           <div class="inventory-live-calculation wide" id="inventoryLiveCalculation" aria-live="polite"></div>

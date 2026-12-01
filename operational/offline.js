@@ -85,16 +85,18 @@ globalThis.AllianceOffline=(()=>{
   function proof(value){return value&&typeof value.revision==='string'&&typeof value.accessRevision==='string'&&typeof value.refreshWindow==='string'?JSON.stringify([value.revision,value.accessRevision,value.refreshWindow]):null;}
   async function adoptSnapshot(data,key,sequence,order=++coreRequestOrder){
     if(scope(identity())!==key)return false;const next=stateFrom(data);next.proof=proof(data)?{revision:data.revision,accessRevision:data.accessRevision,refreshWindow:data.refreshWindow}:null;
-    const d=await db(),tx=d.transaction(['snapshots','jobs'],'readwrite'),done=finished(tx),rowRequest=tx.objectStore('snapshots').get(key),jobRequest=tx.objectStore('jobs').index('scope').getAll(key);let row,list,remaining=2,published;
+    const d=await db(),tx=d.transaction(['snapshots','jobs'],'readwrite'),done=finished(tx),rowRequest=tx.objectStore('snapshots').get(key),jobRequest=tx.objectStore('jobs').index('scope').getAll(key);let row,list,remaining=2,published,confirmed;
     function publish(){if(--remaining||scope(identity())!==key||list.some(j=>j.status!=='superseded')||sequence!==undefined&&row?.sequence!==sequence)return;
       if(order<(appliedCoreOrders.get(key)||0))return;
       const incoming=Number(/^oracle-(\d+)$/.exec(next.proof?.revision||'')?.[1]),previous=Number(/^oracle-(\d+)$/.exec(row?.state.proof?.revision||'')?.[1]);if(Number.isFinite(incoming)&&Number.isFinite(previous)&&incoming<previous)return;
-      if(row&&proof(next.proof)&&proof(next.proof)===proof(row.state.proof)&&sequence===row.sequence)return;
+      if(row&&proof(next.proof)&&proof(next.proof)===proof(row.state.proof)&&sequence===row.sequence){confirmed=row;return;}
       if(row){next.costing=data.costing?{...row.state.costing,...data.costing}:row.state.costing;next.costingProof=row.state.costingProof;next.receipts=Object.fromEntries(Object.entries(row.state.receipts||{}).slice(-2000));if(!Array.isArray(data.movements))for(const field of ['movements','movementsHistoryPartial','movementCursor','movementRevision','movementProof'])next[field]=clone(row.state[field]);}
       published={scope:key,state:next,sequence:row?.sequence||0,context:clone(identity().context),coreGeneration:uuid()};tx.objectStore('snapshots').put(published);
     }
     rowRequest.onsuccess=()=>{row=rowRequest.result;publish();};jobRequest.onsuccess=()=>{list=jobRequest.result;publish();};await done;
-    if(published){appliedCoreOrders.set(key,order);updatedAt=Date.now();notify(published);void updateStatus(key);scheduleSupplements(published);}return !!published;
+    if(published){appliedCoreOrders.set(key,order);updatedAt=Date.now();notify(published);void updateStatus(key);scheduleSupplements(published);}
+    else if(confirmed&&scope(identity())===key){updatedAt=Date.now();if(currentStatus.lastSync===null){notify(confirmed);scheduleSupplements(confirmed);}await updateStatus(key);}
+    return !!published;
   }
   function scheduleSupplements(row){
     for(const [action,permission]of [['costing_load','inventory.read'],['get_inventory_movements','movements.read']]){

@@ -27,7 +27,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_stock_notifications AS
  BEGIN
   items:=JSON_ARRAY_T();
   FOR x IN(SELECT s.* FROM alliance_raw_stock s WHERE s.business_id=b AND s.location_id=l AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='op_archivedingredients' AND d.id=s.id)) LOOP
-   o:=JSON_OBJECT_T();o.put('id',x.id);o.put('name',x.name);o.put('unit',x.unit_id);o.put('quantity',x.quantity);o.put('minStock',x.min_stock);items.append(o);
+   o:=JSON_OBJECT_T();o.put('id',x.id);o.put('name',x.name);o.put('unit',x.unit_id);o.put('quantity',x.quantity);o.put('minStock',x.min_stock);o.put('stage',x.stock_stage);o.put('sourceId',x.source_id);o.put('alertBaseQuantity',x.alert_base_quantity);IF x.alert_percent IS NOT NULL THEN o.put('alertPercent',x.alert_percent);END IF;items.append(o);
   END LOOP;model.put('ingredients',items);
   model.put('recipes',alliance_pos_store.list_documents(b,l,'op_recipes'));model.put('productions',alliance_pos_store.list_documents(b,l,'op_productions'));
   items:=JSON_ARRAY_T();FOR x IN(SELECT d.data_json FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='op_preparations' AND EXISTS(SELECT 1 FROM alliance_pos_documents s WHERE s.business_id=b AND s.location_id=l AND s.entity='table_sessions' AND s.id=JSON_VALUE(d.data_json,'$.sessionId') AND JSON_VALUE(s.data_json,'$.status')='open'))LOOP items.append(JSON_OBJECT_T(x.data_json));END LOOP;model.put('preparations',items);
@@ -36,7 +36,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_stock_notifications AS
   END LOOP;docs.put('menu_items',items);
   items:=JSON_ARRAY_T();FOR x IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='table_sessions' AND JSON_VALUE(data_json,'$.status')='open')LOOP items.append(JSON_OBJECT_T(x.data_json));END LOOP;docs.put('table_sessions',items);
   items:=JSON_ARRAY_T();FOR x IN(SELECT d.data_json FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='session_items' AND JSON_VALUE(d.data_json,'$.status')<>'cancelled' AND EXISTS(SELECT 1 FROM alliance_pos_documents s WHERE s.business_id=b AND s.location_id=l AND s.entity='table_sessions' AND s.id=JSON_VALUE(d.data_json,'$.session_id') AND JSON_VALUE(s.data_json,'$.status')='open'))LOOP items.append(JSON_OBJECT_T(x.data_json));END LOOP;docs.put('session_items',items);
-  items:=JSON_ARRAY_T();FOR x IN(SELECT product_id,stock FROM alliance_pos_stock WHERE business_id=b AND location_id=l)LOOP o:=JSON_OBJECT_T();o.put('productId',x.product_id);o.put('stock',x.stock);items.append(o);END LOOP;r.put('inventory',items);
+  items:=JSON_ARRAY_T();FOR x IN(SELECT product_id,stock,min_stock,alert_percent,alert_base_quantity FROM alliance_pos_stock WHERE business_id=b AND location_id=l)LOOP o:=JSON_OBJECT_T();o.put('productId',x.product_id);o.put('stock',x.stock);o.put('minStock',x.min_stock);o.put('alertBaseQuantity',x.alert_base_quantity);IF x.alert_percent IS NOT NULL THEN o.put('alertPercent',x.alert_percent);END IF;items.append(o);END LOOP;r.put('inventory',items);
   FOR x IN(SELECT id,dimension,factor FROM units_of_measure)LOOP o:=JSON_OBJECT_T();o.put('id',x.id);o.put('dimension',x.dimension);o.put('factor',x.factor);units.append(o);END LOOP;
   r.put('units',units);r.put('model',model);r.put('docs',docs);RETURN r;
  END;
