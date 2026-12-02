@@ -50,11 +50,12 @@ CREATE OR REPLACE PACKAGE BODY alliance_jespresso AS
       l:=TREAT(lines.get(k) AS JSON_OBJECT_T);validate_line(l);i:=NULL;
       FOR j IN 0..ingredients.get_size-1 LOOP row_json:=TREAT(ingredients.get(j) AS JSON_OBJECT_T);IF row_json.get_string('id')=l.get_string('ingredientId') THEN i:=row_json;EXIT;END IF;END LOOP;
       IF i IS NULL THEN alliance_security.fail(400,'COSTING_INPUT','Ingrediente no disponible.');END IF;
-      IF l.has('manualCost') AND NOT l.get('manualCost').is_null THEN line_cost:=l.get_number('manualCost')/alliance_yield.factor(l);
+      unit_price:=i.get_number('purchasePrice');IF i.get_boolean('recoverableTax') THEN unit_price:=unit_price/(1+i.get_number('purchaseTaxRate')/100);END IF;unit_price:=unit_price/i.get_number('quantity');
+      IF l.has('manualCost') AND NOT l.get('manualCost').is_null THEN
+        IF l.has('initialQuantity') AND l.get_string('unit')='unit' AND l.get_number('quantity')>l.get_number('initialQuantity') THEN line_cost:=l.get_number('manualCost')+(l.get_number('quantity')-l.get_number('initialQuantity'))*factor(l.get_string('unit'))/factor(i.get_string('unit'))*unit_price;
+        ELSE line_cost:=l.get_number('manualCost')/alliance_yield.factor(l);END IF;
       ELSE
-        unit_price:=i.get_number('purchasePrice');IF i.get_boolean('recoverableTax') THEN unit_price:=unit_price/(1+i.get_number('purchaseTaxRate')/100);END IF;
-        unit_price:=unit_price/i.get_number('quantity');
-        line_cost:=l.get_number('quantity')/alliance_yield.factor(l)*factor(l.get_string('unit'))/factor(i.get_string('unit'))*unit_price;
+        line_cost:=alliance_yield.stock_quantity(l)*factor(l.get_string('unit'))/factor(i.get_string('unit'))*unit_price;
       END IF;
       IF l.get_string('stage')='portion' THEN extras:=extras+line_cost;ELSE batch:=batch+line_cost;END IF;
     END LOOP;

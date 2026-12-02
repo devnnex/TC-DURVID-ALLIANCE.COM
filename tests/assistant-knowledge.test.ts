@@ -8,8 +8,16 @@ describe('Conocimiento por negocio del asistente',()=>{
    const sections=knowledge.businesses[branch].sections;
    expect(Object.keys(sections)).toEqual(sidebar);
    for(const id of sidebar){expect(sections[id].label).toBeTruthy();expect(sections[id].guide.length).toBeGreaterThan(300);expect(sections[id].keywords.length).toBeGreaterThan(2);}
-   expect(sections.tips.guide).toContain('tres pasos');expect(sections.supplies.guide).toContain('no crea automáticamente inventario');
+   expect(sections.tips.guide).toContain('tres pasos');expect(sections.supplies.guide).toContain('abastece automáticamente la macro');
   }
+ });
+ it('documenta empaques, compras, entregas y ejemplos con datos verificados por permiso',async()=>{
+  const k=await buildAssistantKnowledge();
+  for(const branch of ['cafeteria','cocteleria','gcobarf']){
+   const sections=k.businesses[branch].sections;expect(sections.costing.guide).toContain('110');expect(sections.costing.guide).toContain('$55.000');expect(sections.supplies.guide).toContain('número de factura');
+   for(const entry of Object.values(sections) as any[])expect(entry.exampleInputs.length).toBeGreaterThan(1);
+  }
+  expect(k.businesses.gcobarf.sections.dashboard.guide).toContain('Entregado');expect(k.rules).toContain('verifiedOperations');expect(k.rules).toContain('hipotético');
  });
  it('separa producción y entregas de GCOBARF del flujo de recetas y aliñados',async()=>{
   const knowledge=await buildAssistantKnowledge(),gco=knowledge.businesses.gcobarf.sections;

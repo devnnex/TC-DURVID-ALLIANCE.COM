@@ -14,6 +14,15 @@ globalThis.AllianceCosting = (() => {
   }
   function processingTarget(p){const from=processingStates[p.stockState];if(p.recipeState==='same')return from;if(p.recipeState!=='auto')return processingStates[p.recipeState];let to=from;for(const [key,bits]of [['thaw',1],['clean',3],['cook',7]])if(p[key]>0)to|=bits;return to;}
   const extraUnits=line=>line.initialQuantity!==undefined&&line.unit==='unit'&&Number(line.quantity)>Number(line.initialQuantity);
+  const isPackaging=(ingredient,unit=ingredient?.unit)=>['unit','u'].includes(unit)&&/\b(bolsas?|cajas?|stickers?|etiquetas?|envases?|empaques?|embalajes?|recipientes?|vasos?|tapas?|bandejas?|envolturas?|sachets?|frascos?|botellas?)\b/i.test(String(ingredient?.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+  function setMeasuredWeights(line,initial,final,ingredient){
+    initial=number(initial,'Cantidad inicial',0.000001);final=number(final,'Cantidad final',0.000001);
+    if(isPackaging(ingredient,line.unit)){
+      if(final<initial)throw Error('En empaques, la merma son unidades usadas de más. La cantidad final debe ser igual o mayor que la prevista.');
+      Object.assign(line,{initialQuantity:initial,quantity:final,processing:processingDefaults()});delete line.lossStages;
+    }else{const processing=processingFromWeights(initial,final);line.quantity=initial;line.processing=processing;delete line.initialQuantity;delete line.lossStages;}
+    return line;
+  }
   function validateLossStages(line){
     if(line.lossStages===undefined)return;
     if(line.initialQuantity===undefined||!Array.isArray(line.lossStages)||!line.lossStages.length||line.lossStages.length>12)throw Error('Revisa las etapas de merma.');
@@ -82,7 +91,10 @@ globalThis.AllianceCosting = (() => {
     if(Math.abs(total-output)>1e-8*Math.max(1,total))throw new Error('El total de producción debe coincidir con la suma de sus cantidades.');
     return output;
   }
-  const lineCost=(i,line)=>line.manualCost!=null?number(line.manualCost,'Importe directo')/processingFactor(line):convert(lineQuantity(line),line.unit,i.unit)*ingredientCost(i);
+  const lineCost=(i,line)=>{
+    if(line.manualCost!=null){const base=number(line.manualCost,'Importe directo');return extraUnits(line)?base+convert(Number(line.quantity)-Number(line.initialQuantity),line.unit,i.unit)*ingredientCost(i):base/processingFactor(line);}
+    return convert(lineQuantity(line),line.unit,i.unit)*ingredientCost(i);
+  };
   function productionLineCosts(ingredient,line){const initial=convert(line.initialQuantity??lineQuantity(line),line.unit,ingredient.unit)*ingredientCost(ingredient),yieldFactor=processingFactor(line);if(!(yieldFactor>0))throw Error('El peso final debe ser mayor que cero para calcular el costo con merma.');return {initial,withLoss:initial/yieldFactor,yieldFactor};}
   function productionType(name){let base=String(name||'').trim(),old;do{old=base;base=base.replace(/\s*-\s*(?:\d{8}|\d{2}\/\d{2}\/\d{4})$/,'').trim();}while(base!==old);return base.replace(/^GCOBARF\s*-\s*/i,'').trim()||'Pollo';}
   function productionName(name,date){if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))throw Error('Fecha de producción inválida.');return 'GCOBARF - '+productionType(name)+' - '+date.replaceAll('-','');}
@@ -128,7 +140,7 @@ globalThis.AllianceCosting = (() => {
     neutralizeLosses(model);model.ingredients.forEach(i=>{if(i.invoice!=null&&(typeof i.invoice!=='string'||i.invoice.length>80))throw new Error('Factura inválida.');if(i.purchaseDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(i.purchaseDate)||!Number.isFinite(Date.parse(i.purchaseDate+'T12:00:00Z'))||new Date(i.purchaseDate+'T12:00:00Z').toISOString().slice(0,10)!==i.purchaseDate))throw new Error('Fecha de compra inválida.');if(!units[i.unit])throw new Error('Unidad inválida.');if(typeof i.recoverableTax!=='boolean')throw new Error('Confirma el tratamiento del impuesto de compra.');ingredientCost(i);});
     model.channels.forEach(c=>{if(!['net','gross'].includes(c.feeBase))throw new Error('Base de comisión inválida.');number(c.salesPercent,'Comisión',0,99.999);number(c.paymentPercent,'Comisión',0,99.999);number(c.flatFee,'Tarifa fija');});
     const expenseConcepts=new Set();model.expenses.forEach(e=>{const concept=e.name.trim().toLowerCase()+'|'+e.kind+'|'+(e.recipeId||'');if(expenseConcepts.has(concept))throw new Error('Este gasto ya está registrado para el mismo producto. Edita el existente.');expenseConcepts.add(concept);number(e.amount,'Gasto');if(!['unit','fixed','batch'].includes(e.kind)||!['units','minutes'].includes(e.allocation)||typeof e.includedElsewhere!=='boolean')throw new Error('Distribución inválida.');number(e.periodMonths,'Periodicidad',0.000001);if(e.kind==='batch'&&!e.recipeId)throw new Error('Asigna el costo del lote a un producto.');if(e.recipeId&&!model.recipes.some(r=>r.id===e.recipeId))throw new Error('Producto del gasto no disponible.');});
-    model.recipes.forEach(r=>{if(r.productType!==undefined&&(typeof r.productType!=='string'||!r.productType.trim()||r.productType.length>60))throw Error('Revisa el tipo de producto.');if(r.suggestedPrice!==undefined&&r.suggestedPrice!==null)number(r.suggestedPrice,'Precio sugerido',0.01);if(r.sheet)globalThis.AllianceJespresso?.validate(r.sheet);if(r.pricingBasis!==undefined&&!['production','full'].includes(r.pricingBasis))throw new Error('Base de precio inválida.');if(!['margin','markup'].includes(r.marginMode)||!Array.isArray(r.lines)||r.lines.length>100)throw new Error('Receta inválida.');if(r.monthlyUnits!==null)number(r.monthlyUnits,'Volumen del producto',0.000001);if(r.minutes!==null)number(r.minutes,'Minutos',0.000001);for(const l of r.lines){if(!r.sheet&&(l.stage!==undefined||l.manualCost!==undefined))throw new Error('Opciones de ingrediente fuera de la hoja de recetas.');if(!model.ingredients.some(i=>i.id===l.ingredientId))throw new Error('El ingrediente pertenece a una receta: reemplázalo antes de eliminarlo.');if(l.initialQuantity!==undefined&&r.sheet)throw new Error('Los pesos inicial y final pertenecen a la hoja de producción.');number(l.quantity,'Cantidad de receta',r.sheet||l.initialQuantity!==undefined?0:0.000001);}calculate(model,r);});return model;
+    model.recipes.forEach(r=>{if(r.productType!==undefined&&(typeof r.productType!=='string'||!r.productType.trim()||r.productType.length>60))throw Error('Revisa el tipo de producto.');if(r.suggestedPrice!==undefined&&r.suggestedPrice!==null)number(r.suggestedPrice,'Precio sugerido',0.01);if(r.sheet)globalThis.AllianceJespresso?.validate(r.sheet);if(r.pricingBasis!==undefined&&!['production','full'].includes(r.pricingBasis))throw new Error('Base de precio inválida.');if(!['margin','markup'].includes(r.marginMode)||!Array.isArray(r.lines)||r.lines.length>100)throw new Error('Receta inválida.');if(r.monthlyUnits!==null)number(r.monthlyUnits,'Volumen del producto',0.000001);if(r.minutes!==null)number(r.minutes,'Minutos',0.000001);for(const l of r.lines){if(!r.sheet&&(l.stage!==undefined||l.manualCost!==undefined))throw new Error('Opciones de ingrediente fuera de la hoja de recetas.');if(!model.ingredients.some(i=>i.id===l.ingredientId))throw new Error('El ingrediente pertenece a una receta: reemplázalo antes de eliminarlo.');if(l.initialQuantity!==undefined&&r.sheet&&(l.unit!=='unit'||Number(l.quantity)<Number(l.initialQuantity)))throw new Error('Los pesos inicial y final pertenecen a la hoja de producción.');number(l.quantity,'Cantidad de receta',r.sheet||l.initialQuantity!==undefined?0:0.000001);}calculate(model,r);});return model;
   }
   function priceGuide(model,recipe){
     // Respect the declared pricing basis; monthly operating results are reported separately.
@@ -140,5 +152,5 @@ globalThis.AllianceCosting = (() => {
       minimumTotal:minimum===null?null:minimum*factor,recommendedTotal:recommended===null?null:recommended*factor,
       belowMinimum:minimum!==null&&recipe.currentPrice!==null&&recipe.currentPrice!==''&&Number(recipe.currentPrice)<minimum};
   }
-  return {empty,units,convert,alignIngredientUnit,updateIngredient,ingredientCost,monthlyProduction,productionTotal,lineCost,productionLineCosts,productionType,productionName,lineQuantity,processingFactor,processingFromWeights,processingTarget,processingDefaults,processingStates,extraUnits,applyLossStages,validateLossStages,neutralizeLosses,calculate,priceGuide,validate};
+  return {empty,units,convert,alignIngredientUnit,updateIngredient,ingredientCost,monthlyProduction,productionTotal,lineCost,productionLineCosts,productionType,productionName,lineQuantity,processingFactor,processingFromWeights,processingTarget,processingDefaults,processingStates,isPackaging,setMeasuredWeights,extraUnits,applyLossStages,validateLossStages,neutralizeLosses,calculate,priceGuide,validate};
 })();

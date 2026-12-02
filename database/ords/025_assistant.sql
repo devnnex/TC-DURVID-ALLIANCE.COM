@@ -115,6 +115,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_assistant AS
    IF score_value>best_score THEN best_score:=score_value;focus_section:=guide_names(i);END IF;
   END LOOP;
   ctx.put('questionTopic',focus_section);
+  ctx.put('verifiedOperations',alliance_assistant_context.read_context(s.user_id,b,l,focus_section,query_value));
   IF documents IS NOT NULL AND documents.get_size>0 THEN FOR round_value IN 1..3 LOOP
    best_score:=0;best_index:=-1;
    FOR i IN 0..documents.get_size-1 LOOP

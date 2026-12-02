@@ -8,6 +8,12 @@ async function login(page:Page,branch='cocteleria'){
  await expect(page.getByRole('button',{name:'Abrir asistente IA Olivia'})).toBeVisible();
  return server;
 }
+test('limpia el contexto anterior si cambian los permisos del mismo usuario',async({page})=>{
+ await login(page);await page.getByRole('button',{name:'Abrir asistente IA Olivia'}).click();const dialog=page.getByRole('dialog',{name:'Olivia IA'});await dialog.getByRole('textbox').fill('Borrador del jefe');
+ await page.evaluate(()=>{const w=window as any,i=w.OracleDb.identity();i.context.is_owner=false;i.context.roles={[i.location]:['WORKER']};i.context.permissions[i.location]=['products.read','inventory.read'];window.dispatchEvent(new CustomEvent('alliance-session-verified'));});
+ await expect(dialog.getByRole('textbox')).toHaveValue('');await expect(dialog.locator('.message')).toHaveCount(0);
+});
+
 test('responde con contexto del negocio, conserva el hilo y navega a una sección real',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await login(page);
  const requests:any[]=[];

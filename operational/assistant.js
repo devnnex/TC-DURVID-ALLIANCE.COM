@@ -106,7 +106,8 @@
   }
   function syncSession() {
     const user = window.OracleDb?.user?.();
-    const identity = user && user.role !== 'waiter' ? branch + ':' + user.id : '';
+    const context=window.OracleDb?.identity?.(),locationId=context?.location,access=context?.context;
+    const identity = user && user.role !== 'waiter' ? JSON.stringify([branch,user.id,locationId,access?.user?.business_id,access?.is_owner,access?.roles?.[locationId],access?.permissions?.[locationId]]) : '';
     if (identity !== session) { reset(); session = identity; }
     launcher.hidden = !session;
     if (!session && panel.open) panel.close();

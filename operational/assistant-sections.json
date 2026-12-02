@@ -1,83 +1,359 @@
 {
   "sections": {
     "dashboard": {
-      "label": "Inicio", "permission": "home.read", "keywords": ["inicio", "solicitud", "alarma", "comanda", "aceptar pedido", "preparacion", "entregar", "mesa abierta"],
-      "guide": "Centro de la operación: muestra mesas, cuentas abiertas, solicitudes del cliente y comandas del mesero. Abre Ver pedido, revisa productos, cantidades y observaciones y acepta o rechaza. Enviado no significa aceptado: aceptar agrega el consumo a la cuenta y registra la preparación; después se marca lista y entregada. Imprimir comanda no acepta ni cobra. Puedes abrir una mesa o una venta individual y consultar sus consumos. Cambiar mesa conserva la cuenta. La campana de avisos corresponde a jefes autorizados; activar sonido o notificaciones requiere el permiso del dispositivo. Nunca afirmes haber aceptado, enviado o preparado nada desde el chat."
+      "label": "Inicio",
+      "permission": "home.read",
+      "keywords": [
+        "inicio",
+        "solicitud",
+        "alarma",
+        "comanda",
+        "aceptar pedido",
+        "preparacion",
+        "entregar",
+        "mesa abierta"
+      ],
+      "guide": "Centro de la operación: muestra mesas, cuentas abiertas, solicitudes del cliente y comandas del mesero. Abre Ver pedido, revisa productos, cantidades y observaciones y acepta o rechaza. Enviado no significa aceptado: aceptar agrega el consumo a la cuenta y registra la preparación; después se marca lista y entregada. Imprimir comanda no acepta ni cobra. Puedes abrir una mesa o una venta individual y consultar sus consumos. Cambiar mesa conserva la cuenta. La campana de avisos corresponde a jefes autorizados; activar sonido o notificaciones requiere el permiso del dispositivo. Nunca afirmes haber aceptado, enviado o preparado nada desde el chat. Cerrar caja detiene nuevas ventas y avisa al jefe. Una vez cerrada, Solicitar permiso pide reapertura; el jefe puede concederla por un tiempo opcional. Al vencer se vuelve a cerrar y se notifica. No lo confundas con registrar o cerrar el turno contable. Las actualizaciones en línea consultan el mismo backend y respetan los permisos; los borradores no son datos confirmados.",
+      "exampleInputs": [
+        "fecha de entrega",
+        "producto disponible",
+        "cantidad",
+        "pago y entrega separados"
+      ]
     },
     "accounts": {
-      "label": "Cuentas", "permission": "accounts.read", "keywords": ["cuentas", "cobrar", "cobro", "consumo", "precuenta", "prefactura", "pago mixto", "cambiar mesa"],
-      "guide": "Reúne cuentas abiertas y sus consumos. Abre el desglose de la cuenta correcta, comprueba cantidades, precios, observaciones y total. La selección pendiente todavía debe confirmarse; añadir varios productos permite una sola operación. El consumo aceptado descuenta sus insumos; cobrarlo no debe repetir ese descuento. Cambiar mesa mantiene la cuenta; Precuenta o Prefactura muestra lo adeudado sin marcarlo pagado. Para cobrar, revisa descuentos, impuestos, propina voluntaria y medios de pago reales (incluido pago mixto cuando esté disponible), confirma y consulta el comprobante. Para crédito selecciona el cliente y confirma Agregar a cartera del cliente: seleccionarlo solo no genera una deuda. No confundas cobrar, enviar a cartera y liberar o cancelar una cuenta; verifica el alcance de la acción antes de confirmar."
+      "label": "Cuentas",
+      "permission": "accounts.read",
+      "keywords": [
+        "cuentas",
+        "cobrar",
+        "cobro",
+        "consumo",
+        "precuenta",
+        "prefactura",
+        "pago mixto",
+        "cambiar mesa"
+      ],
+      "guide": "Reúne cuentas abiertas y sus consumos. Abre el desglose de la cuenta correcta, comprueba cantidades, precios, observaciones y total. La selección pendiente todavía debe confirmarse; añadir varios productos permite una sola operación. El consumo aceptado descuenta sus insumos; cobrarlo no debe repetir ese descuento. Cambiar mesa mantiene la cuenta; Precuenta o Prefactura muestra lo adeudado sin marcarlo pagado. Para cobrar, revisa descuentos, impuestos, propina voluntaria y medios de pago reales (incluido pago mixto cuando esté disponible), confirma y consulta el comprobante. Para crédito selecciona el cliente y confirma Agregar a cartera del cliente: seleccionarlo solo no genera una deuda. No confundas cobrar, enviar a cartera y liberar o cancelar una cuenta; verifica el alcance de la acción antes de confirmar.",
+      "exampleInputs": [
+        "cuenta abierta",
+        "productos consumidos",
+        "medios e importes de pago"
+      ]
     },
     "customers": {
-      "label": "CRM clientes", "permission": "customers.read", "keywords": ["crm", "clientes", "cumpleanos", "cumple", "fidelizacion", "visitas", "compras y pagos", "cartera", "abono", "saldo pendiente", "acuerdo de pago"],
-      "guide": "El directorio muestra las fichas del negocio, teléfono, cumpleaños, autoría y registro. El registro requiere autorización del cliente y no habilita crédito automáticamente. Compras y pagos abre consumos y abonos con fechas, responsables, productos e importes; Ver registro conserva los datos de la ficha. Cumpleaños filtra el mes; los indicadores usan el día de Colombia. Visitas cuenta como máximo una por cliente y día, sin sumar rondas repetidas, pedidos pendientes, anulaciones ni abonos; no crea puntos ni beneficios. En cartera revisa cliente y deuda correctos, saldo y acuerdos; un abono reduce el saldo y no crea otra venta. Una fecha acordada, semanal, quincenal o mensual puede sugerir próximos vencimientos. Reprogramar cuentas pendientes requiere revisar la confirmación y conserva importes y abonos. El asistente no ve teléfonos ni saldos privados ni registra clientes o cobros."
+      "label": "CRM clientes",
+      "permission": "customers.read",
+      "keywords": [
+        "crm",
+        "clientes",
+        "cumpleanos",
+        "cumple",
+        "fidelizacion",
+        "visitas",
+        "compras y pagos",
+        "cartera",
+        "abono",
+        "saldo pendiente",
+        "acuerdo de pago"
+      ],
+      "guide": "El directorio muestra las fichas del negocio, teléfono, cumpleaños, autoría y registro. El registro requiere autorización del cliente y no habilita crédito automáticamente. Compras y pagos abre consumos y abonos con fechas, responsables, productos e importes; Ver registro conserva los datos de la ficha. Cumpleaños filtra el mes; los indicadores usan el día de Colombia. Visitas cuenta como máximo una por cliente y día, sin sumar rondas repetidas, pedidos pendientes, anulaciones ni abonos; no crea puntos ni beneficios. En cartera revisa cliente y deuda correctos, saldo y acuerdos; un abono reduce el saldo y no crea otra venta. Una fecha acordada, semanal, quincenal o mensual puede sugerir próximos vencimientos. Reprogramar cuentas pendientes requiere revisar la confirmación y conserva importes y abonos. El asistente no ve teléfonos ni saldos privados ni registra clientes o cobros.",
+      "exampleInputs": [
+        "cliente elegido en la interfaz",
+        "importe del abono",
+        "fecha"
+      ]
     },
     "tips": {
-      "label": "Propinas", "permission": "sales.read", "keywords": ["propina", "repartir", "reparto", "distribuir", "sin reparto registrado", "anular reparto"],
-      "guide": "Permite consultar propinas cobradas, su origen y repartos. Sin reparto registrado es lo cobrado que no tiene reparto registrado; no es un arqueo ni demuestra entregas de dinero fuera del software. Repartir propina tiene tres pasos: indicar entre cuántas personas (1 a 100), revisar lo de cada una y sus nombres, y confirmar importe, ventas incluidas y nota opcional. Se conserva el total al asignar sobrantes; los centavos, cuando existan, se conservan. Una propina a crédito entra proporcionalmente a lo efectivamente abonado, no toda al facturar. Registrar requiere conexión y lectura/escritura de ventas; si otro usuario cambia el saldo hay que revisarlo de nuevo. El registro conserva responsable, fecha y origen y no hace transferencias ni genera otra venta. Jefes autorizados pueden Anular este reparto con motivo: queda la trazabilidad y vuelve a estar disponible. No es la base de caja ni el total vendido."
+      "label": "Propinas",
+      "permission": "sales.read",
+      "keywords": [
+        "propina",
+        "repartir",
+        "reparto",
+        "distribuir",
+        "sin reparto registrado",
+        "anular reparto"
+      ],
+      "guide": "Permite consultar propinas cobradas, su origen y repartos. Sin reparto registrado es lo cobrado que no tiene reparto registrado; no es un arqueo ni demuestra entregas de dinero fuera del software. Repartir propina tiene tres pasos: indicar entre cuántas personas (1 a 100), revisar lo de cada una y sus nombres, y confirmar importe, ventas incluidas y nota opcional. Se conserva el total al asignar sobrantes; los centavos, cuando existan, se conservan. Una propina a crédito entra proporcionalmente a lo efectivamente abonado, no toda al facturar. Registrar requiere conexión y lectura/escritura de ventas; si otro usuario cambia el saldo hay que revisarlo de nuevo. El registro conserva responsable, fecha y origen y no hace transferencias ni genera otra venta. Jefes autorizados pueden Anular este reparto con motivo: queda la trazabilidad y vuelve a estar disponible. No es la base de caja ni el total vendido.",
+      "exampleInputs": [
+        "propinas cobradas",
+        "personas del reparto",
+        "importe en centavos"
+      ]
     },
     "inventory": {
-      "label": "Menú Digital", "permission": "inventory.read", "keywords": ["menu digital", "catalogo", "producto", "categoria", "precio de venta", "foto", "disponible", "ocultar producto"],
-      "guide": "Gestiona lo que se ofrece al cliente: nombre, categoría, precio, foto y disponibilidad de productos. Crear o editar producto no es registrar una compra de materia prima. La foto permite añadir, reemplazar o retirar una imagen; se optimiza conservando proporciones. Los productos con receta calculan Puedes preparar a partir de insumos aliñados y reservas; distintas recetas pueden compartir esos mismos insumos, así que sus capacidades no se suman como existencias independientes. Los productos sin receta usan sus unidades disponibles. En Cafetería y Coctelería, para publicar desde el costeo usa Agregar al menú digital; una receta guardada puede todavía no estar publicada. Revisa categoría, precio, foto y disponibilidad antes de guardar; ocultar para nuevas ventas conserva los datos e historial. Historial, respaldo y exportación se usan desde sus controles disponibles; no inventes stock o precios actuales. En Cafetería y Coctelería, publicar desde el costeo traslada automáticamente los crudos necesarios a aliñados, sin inventar existencias ni repetir el traslado al guardar otra vez. La disponibilidad para vender se calcula con los aliñados."
+      "label": "Menú Digital",
+      "permission": "inventory.read",
+      "keywords": [
+        "menu digital",
+        "catalogo",
+        "producto",
+        "categoria",
+        "precio de venta",
+        "foto",
+        "disponible",
+        "ocultar producto"
+      ],
+      "guide": "Gestiona lo que se ofrece al cliente: nombre, categoría, precio, foto y disponibilidad de productos. Crear o editar producto no es registrar una compra de materia prima. La foto permite añadir, reemplazar o retirar una imagen; se optimiza conservando proporciones. Los productos con receta calculan Puedes preparar a partir de insumos aliñados y reservas; distintas recetas pueden compartir esos mismos insumos, así que sus capacidades no se suman como existencias independientes. Los productos sin receta usan sus unidades disponibles. En Cafetería y Coctelería, para publicar desde el costeo usa Agregar al menú digital; una receta guardada puede todavía no estar publicada. Revisa categoría, precio, foto y disponibilidad antes de guardar; ocultar para nuevas ventas conserva los datos e historial. Historial, respaldo y exportación se usan desde sus controles disponibles; no inventes stock o precios actuales. En Cafetería y Coctelería, publicar desde el costeo traslada automáticamente los crudos necesarios a aliñados, sin inventar existencias ni repetir el traslado al guardar otra vez. La disponibilidad para vender se calcula con los aliñados.",
+      "exampleInputs": [
+        "nombre del insumo o producto",
+        "cantidad disponible",
+        "unidad"
+      ]
     },
     "costing": {
-      "label": "Costo de productos", "permission": "inventory.read", "keywords": ["costo de productos", "costeo", "receta", "peso inicial", "peso final", "merma", "rendimiento", "porcion", "margen", "factor de venta", "biblioteca"],
-      "guide": "Hoja de recetas Jespresso. Selecciona una receta, usa + Nuevo producto o Recetas del Excel para abrir una plantilla como borrador. Completa ingredientes, presentación y precio de compra, peso inicial, peso final, unidad y porciones. Rendimiento=final/inicial y merma=(1-rendimiento)×100; la merma se obtiene de esos pesos, sin un botón manual de porcentajes. Ejemplo: 200 g iniciales y 160 g finales dan 80% de rendimiento y 20% de merma. Las adiciones por porción se distinguen del lote. Materia prima más imprevistos y gerencial forma preparación; dividir por porciones y sumar adiciones da costo por porción. En cafetería y coctelería, base de venta = costo por porción / (factor de venta / 100); el factor debe ser mayor que 0 y no superar 100. Por ejemplo, costo de 10.000 y factor 50% dan base de venta 20.000. Los multiplicadores anteriores se convierten al porcentaje equivalente sin cambiar el precio existente. Recuperación, consumo e IVA se calculan según sus bases de la hoja. Guardar receta conserva el cálculo; en Cafetería y Coctelería, Agregar al menú digital publica el producto usando sus insumos y capacidad. Las plantillas no crean stock. Las faltas de datos dejan resultados pendientes; descargar Excel no guarda una venta. En Cafetería y Coctelería selecciona insumos de la macro normal de crudos para costear; al publicar el producto se trasladan a aliñados las cantidades necesarias. Los jefes cierran sesión después de 14 minutos sin actividad en cualquier sección."
+      "label": "Costo de productos",
+      "permission": "inventory.read",
+      "keywords": [
+        "costo de productos",
+        "costeo",
+        "receta",
+        "peso inicial",
+        "peso final",
+        "merma",
+        "rendimiento",
+        "porcion",
+        "margen",
+        "factor de venta",
+        "biblioteca"
+      ],
+      "guide": "Hoja de recetas Jespresso. Selecciona una receta, usa + Nuevo producto o Recetas del Excel para abrir una plantilla como borrador. Completa ingredientes, presentación y precio de compra, peso inicial, peso final, unidad y porciones. Rendimiento=final/inicial y merma=(1-rendimiento)×100; la merma se obtiene de esos pesos, sin un botón manual de porcentajes. Ejemplo: 200 g iniciales y 160 g finales dan 80% de rendimiento y 20% de merma. Las adiciones por porción se distinguen del lote. Materia prima más imprevistos y gerencial forma preparación; dividir por porciones y sumar adiciones da costo por porción. En cafetería y coctelería, base de venta = costo por porción / (factor de venta / 100); el factor debe ser mayor que 0 y no superar 100. Por ejemplo, costo de 10.000 y factor 50% dan base de venta 20.000. Los multiplicadores anteriores se convierten al porcentaje equivalente sin cambiar el precio existente. Recuperación, consumo e IVA se calculan según sus bases de la hoja. Guardar receta conserva el cálculo; en Cafetería y Coctelería, Agregar al menú digital publica el producto usando sus insumos y capacidad. Las plantillas no crean stock. Las faltas de datos dejan resultados pendientes; descargar Excel no guarda una venta. En Cafetería y Coctelería selecciona insumos de la macro normal de crudos para costear; al publicar el producto se trasladan a aliñados las cantidades necesarias. Los jefes cierran sesión después de 14 minutos sin actividad en cualquier sección. Para empaques medidos en unidades —bolsas herméticas, cajas, stickers, etiquetas, envases, vasos, tapas— el sentido de la merma se invierte: cantidad inicial es lo previsto y cantidad final es lo realmente utilizado. Si se planearon 100 bolsas y se usaron 110, hubo 10 adicionales, 10 % sobre lo previsto. A $500 por unidad el costo pasa de $50.000 a $55.000 y se consumen 110, una sola vez. No se usa 100/110 como porcentaje de pérdida de comida ni se divide otra vez el costo. Para alimentos se conserva final/inicial y las etapas sucesivas de descongelación y cocción. Costos y cierre mensual y su distribución gerencial se consultan y editan en Ventas → Estadísticas → Plan mensual; el porcentaje total gerencial se edita en Porcentajes al costear y se distribuye entre tres conceptos. Recetas del Excel corresponde a Cafetería; no se ofrece esa biblioteca en Coctelería. Eliminar borrador de costeo descarta cambios sin guardar y conserva recetas confirmadas.",
+      "exampleInputs": [
+        "ingrediente real",
+        "cantidad inicial y final",
+        "unidad",
+        "porciones",
+        "costo confirmado solo para jefes"
+      ]
     },
     "materials": {
-      "label": "Macro de Insumos", "permission": "inventory.read", "keywords": ["macro", "insumo", "alinado", "crudo", "abastecer", "existencia", "cantidad", "costo promedio", "traslado", "faltante"],
-      "guide": "Administra materia prima y material preparado. Nuevo insumo permite nombre, medida y existencias iniciales. ± Cantidad registra entrada o retiro con motivo y costo total cuando corresponda; Editar corrige el saldo actual, no suma una compra nueva ni reescribe entradas anteriores. Una entrada combina cantidad y costo para el promedio ponderado. Insumos aliñados contiene lo listo para recetas: Traer desde la macro mueve una cantidad o todo el saldo conservando su costo y sin duplicarlo; devolver solo permite lo disponible. Tener material en la macro cruda no significa que ya haya aliñados para preparar. Las reservas reducen disponibilidad; no sumes capacidades de recetas que comparten ingredientes. Las mermas físicas y los rendimientos del costeo son registros distintos. Estadísticas y entradas y Vincular receta están ocultos temporalmente aquí; no los ofrezcas como botones disponibles. El envío de sobrantes está en la campana del jefe, no es un traslado normal: declara el sobrante y solo la aceptación lo incorpora al receptor; no descuenta el stock del emisor."
+      "label": "Macro de Insumos",
+      "permission": "inventory.read",
+      "keywords": [
+        "macro",
+        "insumo",
+        "alinado",
+        "crudo",
+        "abastecer",
+        "existencia",
+        "cantidad",
+        "costo promedio",
+        "traslado",
+        "faltante"
+      ],
+      "guide": "Administra materia prima y material preparado. Nuevo insumo permite nombre, medida y existencias iniciales. ± Cantidad registra entrada o retiro con motivo y costo total cuando corresponda; Editar corrige el saldo actual, no suma una compra nueva ni reescribe entradas anteriores. Una entrada combina cantidad y costo para el promedio ponderado. Insumos aliñados contiene lo listo para recetas: Traer desde la macro mueve una cantidad o todo el saldo conservando su costo y sin duplicarlo; devolver solo permite lo disponible. Tener material en la macro cruda no significa que ya haya aliñados para preparar. Las reservas reducen disponibilidad; no sumes capacidades de recetas que comparten ingredientes. Las mermas físicas y los rendimientos del costeo son registros distintos. Estadísticas y entradas y Vincular receta están ocultos temporalmente aquí; no los ofrezcas como botones disponibles. El envío de sobrantes está en la campana del jefe, no es un traslado normal: declara el sobrante y solo la aceptación lo incorpora al receptor; no descuenta el stock del emisor. Solo los jefes editan o eliminan insumos, cantidades, unidad y productos; pueden seleccionar varios y retirar los seleccionados. Retirar un insumo vinculado conserva el historial de lo preparado y señala el faltante para producciones futuras; no bloquea por sí mismo su retiro ni restaura insumos retirados. Los trabajadores solo ven nombres y cantidades con su unidad, sin costos confidenciales. Los avisos porcentuales usan la base del último abastecimiento, conservada al consumir y actualizada al añadir cantidad. Se evalúa además si alcanza para al menos una unidad de un producto vinculado; compartir insumos no multiplica las existencias. Bajo stock se muestra en amarillo y el borde rojo señala que no alcanza el mínimo para preparar; agotado tiene su propia alerta. No interpretes una reserva como pérdida ni notifiques agotado si hay cantidad suficiente.",
+      "exampleInputs": [
+        "insumo real",
+        "unidad",
+        "cantidad",
+        "entrada y costo para jefe"
+      ]
     },
     "movements": {
-      "label": "Movimientos", "permission": "movements.read", "keywords": ["movimiento", "entrada", "salida", "ajuste", "retiro", "devolucion", "historial de inventario"],
-      "guide": "Explica los cambios de inventario con fecha, responsable, producto o insumo y tipo de operación. Usa los filtros disponibles y revisa el registro de origen para entender entradas, retiros, preparaciones, ventas, anulaciones o devoluciones. Un saldo actual no es la suma de compras sin considerar consumos y reservas. Si hay diferencia, verifica unidad, compra, preparación, merma y corrección antes de ajustar. Limpiar la vista de movimientos no repone existencias ni demuestra que no existió actividad: el historial y la auditoría tienen su propio alcance. Una anulación devuelve lo realmente descontado una sola vez. No inventes movimientos ni atribuyas responsabilidades que no has consultado."
+      "label": "Movimientos",
+      "permission": "movements.read",
+      "keywords": [
+        "movimiento",
+        "entrada",
+        "salida",
+        "ajuste",
+        "retiro",
+        "devolucion",
+        "historial de inventario"
+      ],
+      "guide": "Explica los cambios de inventario con fecha, responsable, producto o insumo y tipo de operación. Usa los filtros disponibles y revisa el registro de origen para entender entradas, retiros, preparaciones, ventas, anulaciones o devoluciones. Un saldo actual no es la suma de compras sin considerar consumos y reservas. Si hay diferencia, verifica unidad, compra, preparación, merma y corrección antes de ajustar. Limpiar la vista de movimientos no repone existencias ni demuestra que no existió actividad: el historial y la auditoría tienen su propio alcance. Una anulación devuelve lo realmente descontado una sola vez. No inventes movimientos ni atribuyas responsabilidades que no has consultado.",
+      "exampleInputs": [
+        "tipo de movimiento",
+        "cantidad",
+        "unidad",
+        "fecha"
+      ]
     },
     "income": {
-      "label": "Ventas", "permission": "sales.read", "keywords": ["ventas", "venta neta", "estadistica", "rentabilidad", "ganancia", "turno", "caja", "factura", "comprobante", "meseros", "cierre"],
-      "guide": "Lista ventas y comprobantes por período y filtros disponibles. Estadísticas abre su análisis propio: Resumen, Productos, Meses, Rentabilidad y Horarios; comienza con el año hasta hoy y permite otros períodos. El análisis no hereda silenciosamente filtros del listado. Venta neta excluye impuestos, servicio y propina; ganancia bruta resta costos históricos conocidos y no equivale a utilidad final después de arriendo o nómina. Crédito cuenta como venta registrada pero no como dinero cobrado; los abonos son cobros, no ventas nuevas. En Jespresso, Estadísticas → Meseros reúne ventas cobradas, propinas y comandas por cerrar; sus estrellas describen cierre, no satisfacción. Registrar turno define horario y base; añadir base no genera una venta. Revisa cierre y conteo real según permisos. Correcciones o anulaciones de ventas cerradas necesitan autorización y trazabilidad. Exportar o reimprimir no cobra de nuevo. Los datos parciales o sin costos no autorizan inventar resultados."
+      "label": "Ventas",
+      "permission": "sales.read",
+      "keywords": [
+        "ventas",
+        "venta neta",
+        "estadistica",
+        "rentabilidad",
+        "ganancia",
+        "turno",
+        "caja",
+        "factura",
+        "comprobante",
+        "meseros",
+        "cierre"
+      ],
+      "guide": "Lista ventas y comprobantes por período y filtros disponibles. Estadísticas abre su análisis propio: Resumen, Productos, Meses, Rentabilidad y Horarios; comienza con el año hasta hoy y permite otros períodos. El análisis no hereda silenciosamente filtros del listado. Venta neta excluye impuestos, servicio y propina; ganancia bruta resta costos históricos conocidos y no equivale a utilidad final después de arriendo o nómina. Crédito cuenta como venta registrada pero no como dinero cobrado; los abonos son cobros, no ventas nuevas. En Jespresso, Estadísticas → Meseros reúne ventas cobradas, propinas y comandas por cerrar; sus estrellas describen cierre, no satisfacción. Registrar turno define horario y base; añadir base no genera una venta. Revisa cierre y conteo real según permisos. Correcciones o anulaciones de ventas cerradas necesitan autorización y trazabilidad. Exportar o reimprimir no cobra de nuevo. Los datos parciales o sin costos no autorizan inventar resultados. En Cafetería y Coctelería, Plan mensual dentro de Estadísticas reúne Costos y cierre mensual y distribución gerencial de cada receta. Conserva la relación de esos valores con el costeo; compara metas y ventas netas del período con indicadores, sin sumar presupuestos de recetas que podrían compartir los mismos gastos. El gerencial total se reparte entre tres conceptos y no se carga dos veces.",
+      "exampleInputs": [
+        "fecha inicial y final YYYY-MM-DD",
+        "ventas netas",
+        "total facturado distinto a cobros"
+      ]
     },
     "supplies": {
-      "label": "Compras y proveedores", "permission": "supplies.read", "keywords": ["compras", "proveedor", "contacto", "costo por unidad", "whatsapp", "domiciliario", "mensajeria"],
-      "guide": "Compras registra qué se compró, cantidad y valor total; con unidad compatible puede calcular costo unitario y sin unidad puede conservar una descripción de cantidad. Ejemplo: 30 unidades por $60.000 cuestan $2.000 cada una. Guardar compra conserva fecha y responsable, pero el registro simple no crea automáticamente inventario, deuda de proveedor ni pago de caja. Para existencias usa la entrada correspondiente en Macro de Insumos. Proveedores es una agenda de contactos con búsqueda, alta y edición, teléfono, documento opcional, nota y estado. Según la ficha puede identificar proveedor, domiciliario, mensajería u otro contacto. WhatsApp y Llamar abren la aplicación del dispositivo; no afirman que se envió un mensaje. Un borrador sin guardar no es una compra confirmada."
+      "label": "Compras y proveedores",
+      "permission": "supplies.read",
+      "keywords": [
+        "compras",
+        "proveedor",
+        "contacto",
+        "costo por unidad",
+        "whatsapp",
+        "domiciliario",
+        "mensajeria"
+      ],
+      "guide": "Registra las compras con número de factura obligatorio, fecha automática del registro, insumo, cantidad, unidad y valor total. El buscador permite elegir un insumo existente o escribir uno nuevo. En GCoBarF, Cafetería y Coctelería, la compra con cantidad y unidad abastece automáticamente la macro cruda: suma al mismo insumo y actualiza su costo promedio ponderado, sin duplicar existencias al reintentar. Una compra histórica con texto libre o vínculo retirado conserva su información, pero no demuestra una entrada válida de existencias. Editar o eliminar compras queda reservado a jefes; las correcciones aplican diferencias de cantidad y costo y conservan trazabilidad. Si el insumo está retirado, el jefe puede revisar el vínculo sin recuperarlo automáticamente. Proveedores reúne sus contactos y permite WhatsApp o llamada desde el dispositivo; abrir esas apps no confirma un mensaje enviado. Registrar compra no confirma por sí solo un pago de caja o deuda. Ejemplo de cálculo: 30 unidades por $60.000 cuestan $2.000 cada una; si ya había unidades, el costo final usa el promedio de cantidades y valores anteriores y nuevos.",
+      "exampleInputs": [
+        "insumo",
+        "número de factura",
+        "cantidad y unidad",
+        "valor total para jefe"
+      ]
     },
     "menu": {
-      "label": "Mesas y QR", "permission": "tables.manage", "keywords": ["mesas", "qr", "terraza", "matera", "codigo", "escanear", "regenerar"],
-      "guide": "Administra mesas y sus accesos QR: revisar nombre/número, estado y las acciones de alta, edición, código, copia, descarga o impresión disponibles. Un cliente debe usar el QR vigente de su mesa para consultar su cuenta y solicitar atención; ver la carta sin QR no da acceso a cuentas ni administración. Regenerar un código puede invalidar el anterior: confirma la acción y reemplaza el impreso. El QR y sus exportaciones conservan contraste de lectura aunque el panel use modo noche. Mesas y QR no es el Menú Digital, que contiene los productos. El asistente orienta al apartado, pero no genera ni modifica códigos o mesas desde el chat."
+      "label": "Mesas y QR",
+      "permission": "tables.manage",
+      "keywords": [
+        "mesas",
+        "qr",
+        "terraza",
+        "matera",
+        "codigo",
+        "escanear",
+        "regenerar"
+      ],
+      "guide": "Administra mesas y sus accesos QR: revisar nombre/número, estado y las acciones de alta, edición, código, copia, descarga o impresión disponibles. Un cliente debe usar el QR vigente de su mesa para consultar su cuenta y solicitar atención; ver la carta sin QR no da acceso a cuentas ni administración. Regenerar un código puede invalidar el anterior: confirma la acción y reemplaza el impreso. El QR y sus exportaciones conservan contraste de lectura aunque el panel use modo noche. Mesas y QR no es el Menú Digital, que contiene los productos. El asistente orienta al apartado, pero no genera ni modifica códigos o mesas desde el chat.",
+      "exampleInputs": [
+        "mesa o código",
+        "estado",
+        "permiso para gestionar mesas"
+      ]
     },
     "users": {
-      "label": "Usuarios", "permission": "", "keywords": ["usuarios", "usuario", "roles", "permiso", "jefe", "administrador", "trabajador", "contrasena", "acceso", "mi perfil"],
-      "guide": "Ofrece el perfil propio y, con autorización, la gestión de personas y accesos del negocio actual dentro del panel. Los roles son Jefe, Administrador, Trabajador y Mesero. Jefe conserva su ámbito asignado; Administrador y Trabajador reciben secciones; Mesero solo toma y envía comandas. Gestionar Usuarios no concede por sí solo permiso para asignar jefes o cambiar ventas cerradas: solo se delega lo permitido. Para crear o editar, revisa usuario, nombre, negocio, rol, secciones y estado antes de guardar. Deshabilitar conserva registros; cambiar credenciales o permisos puede cerrar sesiones y exigir entrar de nuevo. El propietario y cuentas de jefe tienen protecciones. No compartas contraseñas aquí; usa el formulario autorizado. Seguimiento está retirado de esta interfaz; la trazabilidad interna no se elimina. Si falta una sección, pide al jefe revisar su permiso, sin dar atajos para eludirlo."
+      "label": "Usuarios",
+      "permission": "",
+      "keywords": [
+        "usuarios",
+        "usuario",
+        "roles",
+        "permiso",
+        "jefe",
+        "administrador",
+        "trabajador",
+        "contrasena",
+        "acceso",
+        "mi perfil"
+      ],
+      "guide": "Ofrece el perfil propio y, con autorización, la gestión de personas y accesos del negocio actual dentro del panel. Los roles son Jefe, Administrador, Trabajador y Mesero. Jefe conserva su ámbito asignado; Administrador y Trabajador reciben secciones; Mesero solo toma y envía comandas. Gestionar Usuarios no concede por sí solo permiso para asignar jefes o cambiar ventas cerradas: solo se delega lo permitido. Para crear o editar, revisa usuario, nombre, negocio, rol, secciones y estado antes de guardar. Deshabilitar conserva registros; cambiar credenciales o permisos puede cerrar sesiones y exigir entrar de nuevo. El propietario y cuentas de jefe tienen protecciones. No compartas contraseñas aquí; usa el formulario autorizado. Seguimiento está retirado de esta interfaz; la trazabilidad interna no se elimina. Si falta una sección, pide al jefe revisar su permiso, sin dar atajos para eludirlo.",
+      "exampleInputs": [
+        "secciones permitidas del usuario actual",
+        "rol asignado",
+        "sin contraseñas en el chat"
+      ]
     },
     "brand": {
-      "label": "Marca", "permission": "brand.manage", "keywords": ["marca", "logo", "logotipo", "identidad", "nombre del negocio", "color de marca", "imagen del negocio"],
-      "guide": "Personaliza la identidad del negocio desde los campos disponibles: nombre y presentación, logotipo, colores e imágenes admitidas. Revisa la vista previa y confirma Guardar antes de asumir que cambió. Las imágenes se comprimen y sincronizan con la configuración. La PWA de administrador y la de mesero pueden reutilizar el logo manteniendo accesos separados; las notificaciones también pueden usarlo. Cambiar Marca no modifica productos, recetas, precios o permisos. El modo noche personal es otro control: está junto al usuario en administración y en la barra del mesero, se guarda por negocio y dispositivo y no cambia el color de marca original. El asistente adopta el acento del negocio pero no edita su configuración desde el chat."
+      "label": "Marca",
+      "permission": "brand.manage",
+      "keywords": [
+        "marca",
+        "logo",
+        "logotipo",
+        "identidad",
+        "nombre del negocio",
+        "color de marca",
+        "imagen del negocio"
+      ],
+      "guide": "Personaliza la identidad del negocio desde los campos disponibles: nombre y presentación, logotipo, colores e imágenes admitidas. Revisa la vista previa y confirma Guardar antes de asumir que cambió. Las imágenes se comprimen y sincronizan con la configuración. La PWA de administrador y la de mesero pueden reutilizar el logo manteniendo accesos separados; las notificaciones también pueden usarlo. Cambiar Marca no modifica productos, recetas, precios o permisos. El modo noche personal es otro control: está junto al usuario en administración y en la barra del mesero, se guarda por negocio y dispositivo y no cambia el color de marca original. El asistente adopta el acento del negocio pero no edita su configuración desde el chat.",
+      "exampleInputs": [
+        "nombre de marca verificado",
+        "configuración visible",
+        "preferencia de tema por dispositivo"
+      ]
     }
   },
   "businesses": {
     "cafeteria": {
       "type": "Cafetería",
-      "sections": ["dashboard","accounts","customers","tips","inventory","costing","materials","movements","income","supplies","menu","users","brand"],
-      "rules": "Usa exclusivamente el flujo de Cafetería. Sus productos se publican en Menú Digital; sus recetas están en Costo de productos; Macro de Insumos separa material crudo y aliñado. La merma de recetas usa peso inicial/final. No describas la hoja de producción ni el calendario de entregas de otro negocio como si estuvieran aquí.",
+      "sections": [
+        "dashboard",
+        "accounts",
+        "customers",
+        "tips",
+        "inventory",
+        "costing",
+        "materials",
+        "movements",
+        "income",
+        "supplies",
+        "menu",
+        "users",
+        "brand"
+      ],
+      "rules": "Usa exclusivamente el flujo de Cafetería. Sus productos se publican en Menú Digital; sus recetas están en Costo de productos; Macro de Insumos separa material crudo y aliñado. La merma de recetas usa peso inicial/final. No describas la hoja de producción ni el calendario de entregas de otro negocio como si estuvieran aquí. Solo los jefes pueden editar o eliminar compras, insumos y productos. Ofrece ejemplos reales únicamente con los datos verificados recibidos del servidor y los campos que este usuario puede consultar. No supongas que tienes acceso ilimitado o a todos los registros; si el dato no está disponible, pide el mínimo necesario y márcalo como ejemplo hipotético.",
       "overrides": {}
     },
     "cocteleria": {
       "type": "Coctelería",
-      "sections": ["dashboard","accounts","customers","tips","inventory","costing","materials","movements","income","supplies","menu","users","brand"],
-      "rules": "Usa exclusivamente el flujo de Coctelería. Sus productos se publican en Menú Digital; sus recetas están en Costo de productos; Macro de Insumos separa material crudo y aliñado. La merma de recetas usa peso inicial/final. No supongas marcas de licor, ingredientes, promociones ni precios. No describas producción y entregas de otro negocio como si estuvieran aquí.",
+      "sections": [
+        "dashboard",
+        "accounts",
+        "customers",
+        "tips",
+        "inventory",
+        "costing",
+        "materials",
+        "movements",
+        "income",
+        "supplies",
+        "menu",
+        "users",
+        "brand"
+      ],
+      "rules": "Usa exclusivamente el flujo de Coctelería. Sus productos se publican en Menú Digital; sus recetas están en Costo de productos; Macro de Insumos separa material crudo y aliñado. La merma de recetas usa peso inicial/final. No supongas marcas de licor, ingredientes, promociones ni precios. No describas producción y entregas de otro negocio como si estuvieran aquí. Solo los jefes pueden editar o eliminar compras, insumos y productos. Ofrece ejemplos reales únicamente con los datos verificados recibidos del servidor y los campos que este usuario puede consultar. No supongas que tienes acceso ilimitado o a todos los registros; si el dato no está disponible, pide el mínimo necesario y márcalo como ejemplo hipotético.",
       "overrides": {}
     },
     "gcobarf": {
       "type": "GCOBARF",
-      "sections": ["dashboard","customers","tips","inventory","costing","movements","income","supplies","users","brand"],
-      "rules": "Usa exclusivamente el flujo de GCOBARF. La hoja de producción se abre en Costo de productos; la materia prima está en Macro de insumos; las entregas se programan desde el calendario de Inicio. No apliques el flujo de insumos aliñados ni la hoja Jespresso. Cuentas, Mesas y Atender mesa están suspendidos en su menú. Propinas solo puede ofrecerse para navegación si aparece habilitado; conserva su pantalla anterior, sin prometer el reparto guiado de Jespresso.",
+      "sections": [
+        "dashboard",
+        "customers",
+        "tips",
+        "inventory",
+        "costing",
+        "movements",
+        "income",
+        "supplies",
+        "users",
+        "brand"
+      ],
+      "rules": "Usa exclusivamente el flujo de GCOBARF. La hoja de producción se abre en Costo de productos; la materia prima está en Macro de insumos; las entregas se programan desde el calendario de Inicio. No apliques el flujo de insumos aliñados ni la hoja Jespresso. Cuentas, Mesas y Atender mesa están suspendidos en su menú. Propinas solo puede ofrecerse para navegación si aparece habilitado; conserva su pantalla anterior, sin prometer el reparto guiado de Jespresso. Solo los jefes pueden editar o eliminar compras, insumos y productos. Ofrece ejemplos reales únicamente con los datos verificados recibidos del servidor y los campos que este usuario puede consultar. No supongas que tienes acceso ilimitado o a todos los registros; si el dato no está disponible, pide el mínimo necesario y márcalo como ejemplo hipotético.",
       "overrides": {
-        "dashboard": {"guide":"Inicio reúne el calendario de entregas y la operación de GCOBARF. Elige cliente, productos terminados, cantidades, fecha y hora para programar; revisa la entrega antes de confirmar. Una programación reserva unidades terminadas: no es un pago. Editar cantidades aplica la diferencia; cancelar devuelve lo apartado. Cobrar o registrar abonos conserva la reserva y no descuenta materia prima otra vez. Los estados distinguen pendiente, pago parcial y pagado; cada cliente conserva su color. El detalle reúne productos, pagos y observaciones. Abrir pedidos en línea permite compartir la tienda; Agendado desde la web identifica esas órdenes. Otro pedido requiere su propia confirmación y fecha; no inventes disponibilidad ni costo de domicilio."},
-        "customers": {"label":"Clientes y cartera","guide":"Directorio de clientes a crédito, saldos, compras, pagos, entregas y acuerdos del negocio. Abre la ficha correcta y Compras y pagos para revisar productos, fechas, responsables y abonos; el historial reúne entregas anteriores y futuras. Las visitas cuentan una por cliente y día, sin sumar pedidos pendientes, anulaciones o abonos. Agregar a cartera confirma la deuda; seleccionar al cliente no la crea. Registrar abono requiere cliente, cuentas e importe reales y no genera otra venta ni otro descuento de inventario. Cero en cupo significa sin límite; un cupo positivo sí se valida. Deshabilitar impide nuevos consumos conservando saldos. Reprogramar vencimientos preserva importes y abonos y requiere revisar cambios concurrentes. No ofrezcas cumpleaños de otro sistema si no están disponibles aquí; el asistente no consulta datos personales ni saldos privados."},
-        "tips": {"guide":"GCOBARF conserva su pantalla anterior de propinas y solo debe navegarse a ella si el menú la muestra habilitada. Explica los importes y origen que presente la interfaz, distinguiéndolos de ventas y base de caja. No ofrezcas el reparto guiado de tres pasos ni controles de otra versión del sistema. Si no aparece, aclara que no está habilitada en esta vista y orienta al jefe o a Ventas para revisar el desglose permitido."},
-        "inventory": {"label":"Macro de insumos","guide":"Administra insumos y sus existencias, medidas, costo y movimientos del negocio. Nuevo insumo permite registrar lo disponible y su valor; ± Cantidad añade o retira material con el motivo y costo cuando corresponda. Editar corrige el saldo, no crea una compra adicional. El costo de entrada se convierte a la medida base y participa del promedio ponderado; por ejemplo 500 bolsas por $55.000 equivalen a $110 por bolsa. Distingue materia prima de producto terminado: guardar la producción consume los insumos y Agregar al inventario incorpora sus unidades terminadas. Reservar una entrega consume disponibilidad del terminado, no vuelve a descontar materia prima. No uses el flujo de insumos aliñados de otro sistema ni asegures que una compra simple abasteció automáticamente esta macro."},
-        "costing": {"guide":"Hoja de producción de GCOBARF. En Costo de productos elige o crea producto, completa insumos y compras del lote, cantidades usadas, unidades, merma aplicable, gastos y producción real. Configurar merma por ingrediente distingue descongelación, limpieza y cocción según el estado, sin repetir etapas ya realizadas. Define la fecha de producción del producto; no confundas esa fecha con la compra de ingredientes o el mes del análisis. Guardar hoja de producción descuenta materia prima una sola vez; editar aplica diferencias y un faltante impide confirmar la edición. Después Agregar al inventario incorpora las unidades terminadas sin repetir descuento ni duplicarlas al reintentar. Las correcciones no pueden borrar unidades ya vendidas. Revisa costos de lote, cantidades realmente producidas y gastos mensuales según su alcance; el precio sugerido no garantiza utilidad futura. Para entregar usa el calendario de Inicio. No uses la biblioteca ni la hoja de recetas Jespresso como si fueran de este sistema."},
-        "movements": {"guide":"Consulta entradas, salidas, reservas de entregas, devoluciones, producciones y ajustes de GCOBARF con filtros de cliente, producto, tipo y período. En entregas la fecha relevante puede ser la programada; en otros movimientos, la del registro. Editar cantidades aplica diferencias; cancelar devuelve la reserva; cobrar o abonar no vuelve a descontar el terminado ni la materia prima. Revisa el origen y la unidad antes de corregir una diferencia. Limpiar la vista no libera reservas existentes ni repone inventario. Un registro antiguo sin precio no autoriza inventar el valor de una compra."},
-        "income": {"guide":"Ventas reúne facturas y comprobantes de GCOBARF, sus filtros, cobros y estadísticas. Las entregas pendientes del calendario todavía no son ventas facturadas. Estadísticas permite Resumen, Productos, Meses, Rentabilidad y Horarios: usa fechas y alcance propios y separa venta neta, impuestos, propinas, costos conocidos, crédito y abonos. El abono reduce una deuda y entra a cobros sin duplicar la venta ni descontar existencias de nuevo. La ganancia histórica usa el costo registrado de la factura, no el costo actual de otra producción. El período de producción y su fecha no cambia por seleccionar otro mes de análisis. Registrar turno permite base, horario y cierre con permisos; una base no es venta. No prometas el análisis de meseros de Jespresso en este panel. Las correcciones de ventas necesitan autorización y conservar trazabilidad."}
+        "dashboard": {
+          "guide": "Inicio reúne el calendario de entregas y la operación de GCOBARF. Elige cliente, productos terminados, cantidades, fecha y hora para programar; revisa la entrega antes de confirmar. Una programación reserva unidades terminadas: no es un pago. Editar cantidades aplica la diferencia; cancelar devuelve lo apartado. Cobrar o registrar abonos conserva la reserva y no descuenta materia prima otra vez. Los estados distinguen pendiente, pago parcial y pagado; cada cliente conserva su color. El detalle reúne productos, pagos y observaciones. Abrir pedidos en línea permite compartir la tienda; Agendado desde la web identifica esas órdenes. Otro pedido requiere su propia confirmación y fecha; no inventes disponibilidad ni costo de domicilio. Se puede marcar Entregado aunque aún no esté pagado. Entrega y pago son estados distintos: lo entregado ya salió de disponibles y cobrar después no descuenta otra vez. El jefe puede limpiar los registros del calendario desde su acción de borrar todo, con confirmación; no altera las ventas, los pagos ni repone existencias. Los nuevos pedidos vuelven a aparecer normalmente. Los pedidos web notifican al jefe quién se agendó, productos, cantidades y fecha; ese aviso no equivale a pago."
+        },
+        "customers": {
+          "label": "Clientes y cartera",
+          "guide": "Directorio de clientes a crédito, saldos, compras, pagos, entregas y acuerdos del negocio. Abre la ficha correcta y Compras y pagos para revisar productos, fechas, responsables y abonos; el historial reúne entregas anteriores y futuras. Las visitas cuentan una por cliente y día, sin sumar pedidos pendientes, anulaciones o abonos. Agregar a cartera confirma la deuda; seleccionar al cliente no la crea. Registrar abono requiere cliente, cuentas e importe reales y no genera otra venta ni otro descuento de inventario. Cero en cupo significa sin límite; un cupo positivo sí se valida. Deshabilitar impide nuevos consumos conservando saldos. Reprogramar vencimientos preserva importes y abonos y requiere revisar cambios concurrentes. No ofrezcas cumpleaños de otro sistema si no están disponibles aquí; el asistente no consulta datos personales ni saldos privados."
+        },
+        "tips": {
+          "guide": "GCOBARF conserva su pantalla anterior de propinas y solo debe navegarse a ella si el menú la muestra habilitada. Explica los importes y origen que presente la interfaz, distinguiéndolos de ventas y base de caja. No ofrezcas el reparto guiado de tres pasos ni controles de otra versión del sistema. Si no aparece, aclara que no está habilitada en esta vista y orienta al jefe o a Ventas para revisar el desglose permitido."
+        },
+        "inventory": {
+          "label": "Macro de insumos",
+          "guide": "Administra insumos y sus existencias, medidas, costo y movimientos del negocio. Nuevo insumo permite registrar lo disponible y su valor; ± Cantidad añade o retira material con el motivo y costo cuando corresponda. Editar corrige el saldo, no crea una compra adicional. El costo de entrada se convierte a la medida base y participa del promedio ponderado; por ejemplo 500 bolsas por $55.000 equivalen a $110 por bolsa. Distingue materia prima de producto terminado: guardar la producción consume los insumos y Agregar al inventario incorpora sus unidades terminadas. Reservar una entrega consume disponibilidad del terminado, no vuelve a descontar materia prima. No uses el flujo de insumos aliñados de otro sistema la compra con cantidad y unidad registra automáticamente su entrada en esta macro, sumando al insumo existente sin duplicar."
+        },
+        "costing": {
+          "guide": "Hoja de producción de GCOBARF. En Costo de productos elige o crea producto, completa insumos y compras del lote, cantidades usadas, unidades, merma aplicable, gastos y producción real. Configurar merma por ingrediente distingue descongelación, limpieza y cocción según el estado, sin repetir etapas ya realizadas. Define la fecha de producción del producto; no confundas esa fecha con la compra de ingredientes o el mes del análisis. Guardar hoja de producción descuenta materia prima una sola vez; editar aplica diferencias y un faltante impide confirmar la edición. Después Agregar al inventario incorpora las unidades terminadas sin repetir descuento ni duplicarlas al reintentar. Las correcciones no pueden borrar unidades ya vendidas. Revisa costos de lote, cantidades realmente producidas y gastos mensuales según su alcance; el precio sugerido no garantiza utilidad futura. Para entregar usa el calendario de Inicio. No uses la biblioteca ni la hoja de recetas Jespresso como si fueran de este sistema. Primero se muestran las recetas guardadas; Nuevo producto despliega la hoja. Se pueden editar o eliminar las recetas guardadas y eliminar el borrador sin afectar las otras. No se requieren insumos aliñados en GCoBarF. Aplicar merma encadena pesos reales: 75 kg congelados → 60 descongelados → 50 cocidos, con 20 % y 16,67 % de pérdidas sucesivas, sin sumarlas. En bolsas, cajas, stickers y demás empaques por unidad, merma significa usar MÁS unidades al final: 100 previstas → 110 utilizadas; 10 extras a $500 suman $5.000 al costo inicial de $50.000. El consumo real es 110 y el costo $55.000, sin duplicar el exceso ni convertirlo en pérdida de peso. Los trabajadores eligen ingredientes, editan peso inicial y final, ven la meta de producción y pueden justificar con una nota un resultado menor. Costos, precios y columnas financieras solo los ve el jefe. Un cambio manual conserva cantidades hasta que el usuario las cambie."
+        },
+        "movements": {
+          "guide": "Consulta entradas, salidas, reservas de entregas, devoluciones, producciones y ajustes de GCOBARF con filtros de cliente, producto, tipo y período. En entregas la fecha relevante puede ser la programada; en otros movimientos, la del registro. Editar cantidades aplica diferencias; cancelar devuelve la reserva; cobrar o abonar no vuelve a descontar el terminado ni la materia prima. Revisa el origen y la unidad antes de corregir una diferencia. Limpiar la vista no libera reservas existentes ni repone inventario. Un registro antiguo sin precio no autoriza inventar el valor de una compra."
+        },
+        "income": {
+          "guide": "Ventas reúne facturas y comprobantes de GCOBARF, sus filtros, cobros y estadísticas. Las entregas pendientes del calendario todavía no son ventas facturadas. Estadísticas permite Resumen, Productos, Meses, Rentabilidad y Horarios: usa fechas y alcance propios y separa venta neta, impuestos, propinas, costos conocidos, crédito y abonos. El abono reduce una deuda y entra a cobros sin duplicar la venta ni descontar existencias de nuevo. La ganancia histórica usa el costo registrado de la factura, no el costo actual de otra producción. El período de producción y su fecha no cambia por seleccionar otro mes de análisis. Registrar turno permite base, horario y cierre con permisos; una base no es venta. No prometas el análisis de meseros de Jespresso en este panel. Las correcciones de ventas necesitan autorización y conservar trazabilidad."
+        }
       }
     }
   }

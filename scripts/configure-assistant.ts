@@ -32,7 +32,7 @@ if(!process.argv.includes('--apply')){
  if(![expected,current].some(body=>normalize(backup)===normalize('PACKAGE BODY '+body)))throw Error('La API publicada difiere de la versión revisada. Compara el origen antes de reemplazarla.');
  await mkdir(new URL('.tools/assistant-backup/',root),{recursive:true});
  await writeFile(new URL('.tools/assistant-backup/api-before.sql',root),'CREATE OR REPLACE '+backup+'\n/\n');
- for(const sql of (await readFile(new URL('database/ords/025_assistant.sql',root),'utf8')).split(/^\/\s*$/m).filter(s=>s.trim()))await executeSql(sql.trim());
+ for(const file of ['assistant_context.sql','025_assistant.sql'])for(const sql of (await readFile(new URL('database/ords/'+file,root),'utf8')).split(/^\/\s*$/m).filter(s=>s.trim()))await executeSql(sql.trim());
  let errors=(await executeSql("SELECT name,line,text FROM user_errors WHERE name='ALLIANCE_ASSISTANT' ORDER BY sequence")).flatMap(r=>r.resultSet?.items||[]);
  if(errors.length)throw Error(JSON.stringify(errors));
  // Never save a SQL file with the credential or echo a secret-bearing SQL statement.
