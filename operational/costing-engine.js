@@ -13,8 +13,18 @@ globalThis.AllianceCosting = (() => {
     return {...processingDefaults(),clean};
   }
   function processingTarget(p){const from=processingStates[p.stockState];if(p.recipeState==='same')return from;if(p.recipeState!=='auto')return processingStates[p.recipeState];let to=from;for(const [key,bits]of [['thaw',1],['clean',3],['cook',7]])if(p[key]>0)to|=bits;return to;}
-  function measuredFactor(line){const initial=number(line.initialQuantity,'Peso inicial',0.000001),final=number(line.quantity,'Peso final');if(final>initial)throw new Error('El peso final no puede superar el peso inicial.');return final/initial;}
+  const extraUnits=line=>line.initialQuantity!==undefined&&line.unit==='unit'&&Number(line.quantity)>Number(line.initialQuantity);
+  function validateLossStages(line){
+    if(line.lossStages===undefined)return;
+    if(line.initialQuantity===undefined||!Array.isArray(line.lossStages)||!line.lossStages.length||line.lossStages.length>12)throw Error('Revisa las etapas de merma.');
+    let previous=number(line.initialQuantity,'Peso inicial',0.000001);const extra=extraUnits(line);
+    for(const stage of line.lossStages){if(!stage||Object.keys(stage).some(k=>!['label','quantity'].includes(k))||typeof stage.label!=='string'||!stage.label.trim()||stage.label.length>60)throw Error('Escribe el nombre de cada etapa de merma.');const next=number(stage.quantity,'Cantidad de la etapa',0.000001);if(extra?next<previous:next>previous)throw Error(extra?'Las unidades utilizadas no pueden disminuir entre etapas.':'El peso no puede aumentar entre etapas.');previous=next;}
+    if(Math.abs(previous-Number(line.quantity))>1e-8*Math.max(1,previous))throw Error('La última etapa debe coincidir con el peso final.');
+  }
+  function measuredFactor(line){const initial=number(line.initialQuantity,'Peso inicial',0.000001),final=number(line.quantity,'Peso final');if(final>initial&&!extraUnits(line))throw new Error('El peso final no puede superar el peso inicial.');validateLossStages(line);return extraUnits(line)?initial/final:final/initial;}
+  function applyLossStages(line,stages){const result={...line,initialQuantity:line.initialQuantity??lineQuantity(line),quantity:stages.at(-1)?.quantity,lossStages:stages.map(s=>({label:String(s.label).trim(),quantity:Number(s.quantity)})),processing:processingDefaults()};const factor=measuredFactor(result);result.processing.clean=extraUnits(result)?0:(1-factor)*100;return result;}
   function processingFactor(line,manual=false){
+    if(line.lossStages!==undefined)validateLossStages(line);
     const p=line.processing;if(p===undefined)return line.initialQuantity!==undefined&&!manual?measuredFactor(line):1;
     if(!p||p.version!==1||Object.keys(p).some(k=>!['version','stockState','recipeState','thaw','clean','cook'].includes(k)))throw new Error('Configuración de merma inválida.');
     const from=processingStates[p.stockState],to=processingTarget(p);
@@ -22,7 +32,7 @@ globalThis.AllianceCosting = (() => {
     let factor=1;for(const [key,bit] of [['thaw',1],['clean',2],['cook',4]]){if(typeof p[key]!=='number')throw new Error('Revisa el porcentaje de merma.');const loss=number(p[key],'Merma',0,line.initialQuantity!==undefined?100:99.999999);if(!(from&bit)&&(to&bit))factor*=1-loss/100;}
     return line.initialQuantity!==undefined&&!manual?measuredFactor(line):factor;
   }
-  const lineQuantity=line=>{const factor=processingFactor(line);return line.initialQuantity!==undefined?number(line.initialQuantity,'Peso inicial',0.000001):number(line.quantity,'Cantidad')/factor;};
+  const lineQuantity=line=>{const factor=processingFactor(line);return extraUnits(line)?number(line.quantity,'Unidades utilizadas',0.000001):line.initialQuantity!==undefined?number(line.initialQuantity,'Peso inicial',0.000001):number(line.quantity,'Cantidad')/factor;};
   const neutralizeLosses=model=>{model.ingredients.forEach(i=>i.yieldPercent=100);model.recipes.forEach(r=>r.wastePercent=0);return model;};
   function number(value,label,min=0,max=1e12){if(value===null||value===''||!Number.isFinite(Number(value))||Number(value)<min||Number(value)>max)throw new Error(`${label}: revisa el valor.`);return Number(value);}
   function convert(quantity,from,to){if(!units[from]||!units[to]||units[from].family!==units[to].family)throw new Error('Conversión incompatible: masa, volumen y unidades no se mezclan.');return number(quantity,'Cantidad')*units[from].factor/units[to].factor;}
@@ -30,10 +40,10 @@ globalThis.AllianceCosting = (() => {
     target=target==='u'?'unit':target;
     const quantity=convert(ingredient.quantity,ingredient.unit,target),changes=[];
     for(const recipe of model.recipes)for(const line of recipe.lines)if(line.ingredientId===ingredient.id){
-      changes.push({line,quantity:convert(line.quantity,line.unit,target),initial:line.initialQuantity===undefined?undefined:convert(line.initialQuantity,line.unit,target)});
+      changes.push({line,quantity:convert(line.quantity,line.unit,target),initial:line.initialQuantity===undefined?undefined:convert(line.initialQuantity,line.unit,target),stages:line.lossStages?.map(s=>({...s,quantity:convert(s.quantity,line.unit,target)}))});
     }
     ingredient.quantity=quantity;ingredient.unit=target;
-    for(const change of changes){change.line.quantity=change.quantity;change.line.unit=target;if(change.initial!==undefined)change.line.initialQuantity=change.initial;}
+    for(const change of changes){change.line.quantity=change.quantity;change.line.unit=target;if(change.initial!==undefined)change.line.initialQuantity=change.initial;if(change.stages)change.line.lossStages=change.stages;}
   }
   // Correcting the purchase presentation also corrects its recipe references.
   // Within a family keep physical quantities; across families keep purchase quantities.
@@ -48,7 +58,7 @@ globalThis.AllianceCosting = (() => {
     // A correction made from a production row must update that row's inputs too.
     if(previous&&recipeId&&(syncQuantity||previous.unit!==row.unit||Number(previous.quantity)!==Number(row.quantity))){
       const recipe=model.recipes.find(r=>r.id===recipeId);
-      for(const line of recipe?.lines||[])if(line.ingredientId===row.id){const final=preserveFinal&&line.initialQuantity!==undefined?(units[line.unit]?.family===units[row.unit]?.family?convert(line.quantity,line.unit,row.unit):line.quantity):null;line.quantity=row.quantity;line.unit=row.unit;if(line.initialQuantity!==undefined){line.initialQuantity=row.quantity;line.quantity=final??row.quantity*yields.get(line);if(final!==null)line.processing={...processingDefaults(),clean:Math.max(0,(line.initialQuantity-final)/line.initialQuantity*100)};}}
+      for(const line of recipe?.lines||[])if(line.ingredientId===row.id){const final=preserveFinal&&line.initialQuantity!==undefined?(units[line.unit]?.family===units[row.unit]?.family?convert(line.quantity,line.unit,row.unit):line.quantity):null;line.quantity=row.quantity;line.unit=row.unit;if(line.initialQuantity!==undefined){line.initialQuantity=row.quantity;line.quantity=final??row.quantity*yields.get(line);delete line.lossStages;if(final!==null)line.processing={...processingDefaults(),clean:Math.max(0,(line.initialQuantity-final)/line.initialQuantity*100)};}}
     }
     const index=model.ingredients.findIndex(i=>i.id===row.id);if(index<0)model.ingredients.push(row);else model.ingredients[index]=row;
     return model;
@@ -73,7 +83,7 @@ globalThis.AllianceCosting = (() => {
     return output;
   }
   const lineCost=(i,line)=>line.manualCost!=null?number(line.manualCost,'Importe directo')/processingFactor(line):convert(lineQuantity(line),line.unit,i.unit)*ingredientCost(i);
-  function productionLineCosts(ingredient,line){const initial=convert(lineQuantity(line),line.unit,ingredient.unit)*ingredientCost(ingredient),yieldFactor=processingFactor(line);if(!(yieldFactor>0))throw Error('El peso final debe ser mayor que cero para calcular el costo con merma.');return {initial,withLoss:initial/yieldFactor,yieldFactor};}
+  function productionLineCosts(ingredient,line){const initial=convert(line.initialQuantity??lineQuantity(line),line.unit,ingredient.unit)*ingredientCost(ingredient),yieldFactor=processingFactor(line);if(!(yieldFactor>0))throw Error('El peso final debe ser mayor que cero para calcular el costo con merma.');return {initial,withLoss:initial/yieldFactor,yieldFactor};}
   function productionType(name){let base=String(name||'').trim(),old;do{old=base;base=base.replace(/\s*-\s*(?:\d{8}|\d{2}\/\d{2}\/\d{4})$/,'').trim();}while(base!==old);return base.replace(/^GCOBARF\s*-\s*/i,'').trim()||'Pollo';}
   function productionName(name,date){if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))throw Error('Fecha de producción inválida.');return 'GCOBARF - '+productionType(name)+' - '+date.replaceAll('-','');}
   function calculate(model,recipe,channelId=recipe.channelId){
@@ -130,5 +140,5 @@ globalThis.AllianceCosting = (() => {
       minimumTotal:minimum===null?null:minimum*factor,recommendedTotal:recommended===null?null:recommended*factor,
       belowMinimum:minimum!==null&&recipe.currentPrice!==null&&recipe.currentPrice!==''&&Number(recipe.currentPrice)<minimum};
   }
-  return {empty,units,convert,alignIngredientUnit,updateIngredient,ingredientCost,monthlyProduction,productionTotal,lineCost,productionLineCosts,productionType,productionName,lineQuantity,processingFactor,processingFromWeights,processingTarget,processingDefaults,processingStates,neutralizeLosses,calculate,priceGuide,validate};
+  return {empty,units,convert,alignIngredientUnit,updateIngredient,ingredientCost,monthlyProduction,productionTotal,lineCost,productionLineCosts,productionType,productionName,lineQuantity,processingFactor,processingFromWeights,processingTarget,processingDefaults,processingStates,extraUnits,applyLossStages,validateLossStages,neutralizeLosses,calculate,priceGuide,validate};
 })();

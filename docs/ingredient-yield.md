@@ -1,5 +1,13 @@
 # Merma y rendimiento
 
+## Medición por etapas en GCoBarF
+
+Cada fila de la hoja tiene un botón pequeño **Aplicar merma**. Permite registrar hasta doce etapas con su nombre y cantidad final, y elegir una unidad compatible. Para 75 kg iniciales, 60 kg descongelados y 50 kg cocidos, las pérdidas son 20 % y 16,666… %; el rendimiento combinado es 50/75 y la merma total 33,333… %. Las etapas se conservan con la receta y se convierten junto con sus unidades. Modificar directamente un peso reemplaza ese desglose por la nueva medición.
+
+Se conserva la fórmula existente de costo con merma: costo inicial dividido por rendimiento. El consumo físico corresponde a la cantidad inicial, sin repetirla por cada etapa. Para insumos por unidades, como bolsas, un final superior al inicial representa unidades adicionales utilizadas: 100 previstas y 110 utilizadas cuestan 110 × costo unitario y consumen 110 unidades. Guardar de nuevo conserva la misma salida; corregirla consume o devuelve únicamente la diferencia.
+
+Editar el nombre, la factura o el precio de una compra conserva las cantidades usadas manualmente en la receta. Los cálculos actualizan sus resultados sin reemplazar los inputs activos. Las actualizaciones de otro dispositivo esperan mientras se está editando o existe un borrador pendiente.
+
 La acción **Configurar merma** aparece debajo del nombre del ingrediente en la hoja de producción de GCOBARF y en la hoja de recetas de los demás negocios. El mismo modal se utiliza en todos. GCOBARF conserva su diseño de costeo y ahora dispone también de **Inventario → Macro de insumos**.
 
 ## Datos y alcance

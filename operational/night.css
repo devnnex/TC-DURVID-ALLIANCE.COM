@@ -1213,6 +1213,11 @@ html[data-appearance="dark"] .ingredient-yield-dialog input[aria-invalid=true]{b
 html[data-appearance="dark"] .yield-reset button{background:var(--night-surface);border:1px solid var(--night-danger);color:var(--night-danger)}
 html[data-appearance="dark"] .yield-reset button:hover:not(:disabled){background:var(--night-danger-bg);border-color:var(--night-danger)}
 html[data-appearance="dark"] .yield-reset small{color:var(--night-muted)}
+html[data-appearance="dark"] .loss-base output{background:var(--night-raised);border:1px solid var(--night-line)}
+html[data-appearance="dark"] .loss-stage{border-bottom:1px solid var(--night-line)}
+html[data-appearance="dark"] .loss-stage small{color:var(--night-muted)}
+html[data-appearance="dark"] #measuredLossDialog{background:var(--night-surface);color:var(--night-text)}
+html[data-appearance="dark"][data-appearance=dark] #measuredLossDialog{color:var(--night-text,var(--night-text))}
 html[data-appearance="dark"] .alliance-floating{border:1px solid var(--night-line);background:var(--night-surface);color:var(--night-text)}
 html[data-appearance="dark"] .op-search-toggle{color:var(--night-muted)}
 html[data-appearance="dark"] .op-search-options button,html[data-appearance="dark"] .cost-stock-menu [role=option]{background:var(--night-surface);color:var(--night-text)}
