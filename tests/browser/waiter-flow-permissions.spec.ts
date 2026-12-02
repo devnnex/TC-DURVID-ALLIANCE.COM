@@ -3,7 +3,7 @@ import {backend,branch,product,user} from './helpers/operational-backend';
 import {chooseWaiterTable,reviewWaiterOrder} from './helpers/waiter-flow';
 import {ready} from './helpers/operational-backend';
 async function login(page:Page,slug:string,view='admin.html#dashboard'){
- await page.goto('/index.html');await page.evaluate(async()=>{await navigator.serviceWorker.ready;});const target=new URL('/negocios/'+slug+'/'+view,page.url());target.searchParams.set('branch',slug);await page.goto(target.href);
+ await page.goto('/negocios/'+slug+'/index.html');await page.evaluate(async()=>{await navigator.serviceWorker.ready;});const target=new URL('/negocios/'+slug+'/'+view,page.url());target.searchParams.set('branch',slug);await page.goto(target.href);
  await page.locator('#loginForm [name=username]').fill('tester');await page.locator('#loginForm [name=pin]').fill('test-password');await page.locator('#loginForm [type=submit]').click();
  await expect.poll(()=>page.evaluate(()=>(window as any).AllianceOffline?.status().lastSync)).not.toBeNull();
 }
@@ -11,6 +11,7 @@ for(const slug of ['cocteleria','cafeteria'])test(slug+': admin abierto y PWA de
  const server=await backend(page);server.context.locations[0].slug=slug;await ready(page,'',slug);const adminUrl=page.url();
  server.context.is_owner=false;server.context.permissions[branch]=['products.read','service.read','service.write'];
  const waiter=await context.newPage();await waiter.emulateMedia({reducedMotion:'reduce'});await waiter.goto('/negocios/'+slug+'/index.html?branch='+slug);
+ await waiter.locator('#loginForm [name=username]').fill('tester');await waiter.locator('#loginForm [name=pin]').fill('test-password');await waiter.locator('#loginForm [type=submit]').click();
  await expect(waiter.locator('#waiterApp')).toBeVisible();
  const manifestHref=await waiter.locator('link[rel=manifest]').getAttribute('href');expect(manifestHref).toBe('waiter.webmanifest');
  const waiterManifest=await (await waiter.request.get('/negocios/'+slug+'/'+manifestHref)).json();const adminManifest=await(await waiter.request.get('/negocios/'+slug+'/manifest.webmanifest')).json();

@@ -5703,3 +5703,5 @@ input,select,textarea{max-width:100%;min-width:0}
  .is-premium-photo .inventory-photo-choose{grid-column:2;font-size:.7rem;min-height:38px;padding:8px}
  .is-premium-photo [data-remove-product-photo]{grid-column:3;font-size:.66rem;padding:8px;min-height:38px}
 }
+@media(any-pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),textarea,select{font-size:max(16px,1em)!important}}
+html:has(input:focus,textarea:focus,select:focus,[data-alliance-team-host]:focus-within){scroll-behavior:auto}

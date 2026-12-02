@@ -1,15 +1,18 @@
 <!doctype html>
 <html lang="es">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <link rel="manifest" href="pedidos.webmanifest"><link rel="apple-touch-icon" href="../../assets/gcobarf-gold-logo.png">
+  <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="GCoBarF Pedidos">
   <meta name="theme-color" content="#12336b"><meta name="description" content="Pide los productos disponibles de GCOBARF Nutripet’s y programa tu próxima entrega en línea.">
   <title>GCOBARF Nutripet’s · Programa tu pedido</title>
-  <link rel="stylesheet" href="pedidos.css"><script src="../../api-config.js"></script><script src="pedidos.js" defer></script>
+  <link rel="stylesheet" href="pedidos.css"><script src="../../api-config.js"></script><script src="../../pwa.js" defer></script><script src="pedidos.js" defer></script>
 </head>
 <body>
   <header class="site-header wrap">
     <a class="brand" href="#inicio" aria-label="GCOBARF, inicio"><span class="brand-mark" aria-hidden="true">G.</span><span>GCOBARF<small>NUTRIPET’S</small></span></a>
     <span class="slogan">BIENESTAR EN CADA PORCIÓN.</span>
+    <button type="button" id="installAlliance" class="install-app" hidden aria-label="Instalar GCoBarF Pedidos" title="Instalar app"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></button>
     <button class="cart-button" data-cart-open aria-label="Abrir mi pedido">Mi pedido <b data-cart-count>0</b></button>
   </header>
   <main class="wrap" id="inicio">
@@ -30,7 +33,7 @@
       <div id="my-orders" aria-live="polite"><p class="empty">Cuando confirmes tu pedido, su programación aparecerá aquí.</p></div>
     </section>
   </main>
-  <footer class="wrap footer"><a class="brand" href="#inicio">GCOBARF <small>Nutripet’s</small></a><p>Su bienestar, con tiempo y cariño.</p></footer>
+  <footer class="wrap footer"><a class="brand" href="#inicio">GCOBARF <small>Nutripet’s</small></a><p>Su bienestar, con tiempo y cariño.</p><p id="installIos" class="install-note" hidden>Para instalar la app, abre Compartir y elige Añadir a la pantalla de inicio.</p></footer>
   <nav class="bottom-nav" aria-label="Navegación principal"><a href="#inicio">⌂<span>Inicio</span></a><a href="#catalogo">▦<span>Productos</span></a><button type="button" data-cart-open>◷<span>Mi pedido <b data-cart-count>0</b></span></button><a href="#mis-entregas">▤<span>Mis entregas</span></a></nav>
   <button type="button" id="basket-summary" class="basket-summary" data-cart-open hidden><span class="basket-count" data-cart-count>0</span><span>Ver mi pedido<small id="basket-units"></small></span><strong id="basket-total"></strong><span aria-hidden="true">→</span></button>
   <dialog id="product-dialog" aria-labelledby="product-title">

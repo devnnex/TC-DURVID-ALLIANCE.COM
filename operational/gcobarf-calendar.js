@@ -66,7 +66,7 @@ if(window.BRANCH_CONFIG?.slug==='gcobarf')window.GcobarfCalendar=(()=>{
     finally{saving=false;}
   }
   function drawAgenda(dialog){
-    const target=dialog.querySelector('[data-delivery-daily]');if(!target)return;
+    const target=dialog.querySelector('[data-delivery-daily]');if(!target)return;if(window.AllianceInteraction?.defer(dialog,'delivery-agenda',()=>{if(dialog.open)drawAgenda(dialog);}))return;
     const selected=appointments().filter(s=>s.delivery_date===day).sort((a,b)=>a.delivery_time.localeCompare(b.delivery_time));
     const payable=OracleDb.permission('sales.write')?selected.filter(s=>s.status==='open'&&lines(s).length):[],choosing=dialog.dataset.choosingPayment==='true';
     target.innerHTML='<h3>'+esc(label(day))+'</h3><p>'+selected.length+' entregas · '+money(selected.reduce((n,s)=>n+total(s),0))+'</p><div class="delivery-agenda">'+(selected.map(s=>{

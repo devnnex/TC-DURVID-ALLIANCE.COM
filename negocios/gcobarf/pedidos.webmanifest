@@ -1,0 +1,27 @@
+{
+  "id": "./pedidos.html",
+  "name": "GCoBarF · Pedidos",
+  "short_name": "GCoBarF",
+  "description": "Elige sus productos y programa tu entrega con el inventario actual de GCoBarF.",
+  "lang": "es-CO",
+  "start_url": "./pedidos.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7faff",
+  "theme_color": "#12336b",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "./pwa-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "../../assets/gcobarf-gold-logo.png",
+      "sizes": "1254x1254",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

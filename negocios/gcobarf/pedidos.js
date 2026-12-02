@@ -264,7 +264,7 @@
   $('#search').addEventListener('input',renderProducts);
   document.querySelectorAll('[data-cart-open]').forEach(button=>button.addEventListener('click',openCart));
   $('#cart-close').addEventListener('click',()=>$('#cart-dialog').close());
-  $('#cart-dialog').addEventListener('close',()=>lastFocus?.focus());
+  $('#cart-dialog').addEventListener('close',()=>lastFocus?.focus({preventScroll:true}));
   $('#cart-items').addEventListener('click',event=>{const step=event.target.closest('[data-quantity-step]');if(step){changeQuantity(step);return;}const button=event.target.closest('[data-remove]');if(button&&!locked()){cart.delete(button.dataset.remove);saveCart();renderCart();refreshProductControls();toast('Producto retirado');}});
   $('#cart-items').addEventListener('input',event=>{
     const field=event.target.closest('[data-quantity]');if(!field||submitting||pending)return;
@@ -278,7 +278,7 @@
     if(cartStep!=='review')return;event.preventDefault();if(invalidCart()||!connected||locked())return;
     cartStep='details';updateSubmit();$('#cart-dialog .sheet-body').scrollTop=0;form.elements.name.focus({preventScroll:true});
   });
-  $('#checkout-back').addEventListener('click',()=>{if(locked())return;cartStep='review';updateSubmit();$('#cart-dialog .sheet-body').scrollTop=0;$('#confirm-order').focus();});
+  $('#checkout-back').addEventListener('click',()=>{if(locked())return;cartStep='review';updateSubmit();$('#cart-dialog .sheet-body').scrollTop=0;$('#confirm-order').focus({preventScroll:true});});
   $('#continue-shopping').addEventListener('click',()=>{$('#cart-dialog').close();$('#catalogo').scrollIntoView({behavior:reducedMotion()?'auto':'smooth'});});
   form.addEventListener('input',event=>{if(['address','neighborhood'].includes(event.target.name))toggleAddress();if(event.target.name==='date')refreshDateBounds();});
   form.addEventListener('change',event=>{if(['mode','address','neighborhood'].includes(event.target.name))toggleAddress();if(event.target.name==='date')refreshDateBounds();});

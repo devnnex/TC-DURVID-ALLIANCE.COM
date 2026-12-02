@@ -3867,6 +3867,7 @@ const App = (() => {
   const renderTableManager = () => {
     const list = $("#tableManagerList");
     if (!list) return;
+    if(window.AllianceInteraction?.defer(list,'table-manager',renderTableManager))return;
     const qrTables = normalTables();
     state.tableManagerGroupFilter = syncTableGroupOptions($("#tableManagerGroupFilter"), state.tableManagerGroupFilter);
     const visibleTables = visibleManagerTables();
@@ -4297,7 +4298,8 @@ const App = (() => {
 
   const renderCategorySelects = () => {
     const categorySelects = $$(".js-category-select");
-    categorySelects.forEach((select) => {
+    categorySelects.forEach((select,index) => {
+      if(window.AllianceInteraction?.defer(select,'category-select-'+index,renderCategorySelects))return;
       const selectedCategoryId = select.value;
       select.innerHTML = `
         <option value="">Elegir categoria</option>
@@ -4405,6 +4407,7 @@ const App = (() => {
   const renderInventoryCategoryFilter = () => {
     const select = $("#inventoryCategoryFilter");
     if (!select) return;
+    if(window.AllianceInteraction?.defer(select,'inventory-category',renderInventoryCategoryFilter))return;
     const categories = [...state.categories]
       .filter((category) => category?.id && state.items.some((item) => String(item.category_id || "") === String(category.id)))
       .sort((left, right) => Number(left.sort_order || 0) - Number(right.sort_order || 0) || String(left.name || "").localeCompare(String(right.name || ""), "es"));
@@ -4424,6 +4427,7 @@ const App = (() => {
     const metrics = $("#inventoryMetrics");
     const list = $("#inventoryList");
     if (!metrics || !list) return;
+    if(window.AllianceInteraction?.defer(list,'inventory-list',renderInventory))return;
     if(window.GcoStaff?.restricted()){GcoStaff.inventory(metrics,list,state.items,inventoryFor);return;}
     const summary = inventorySummary();
     metrics.innerHTML = `
@@ -4730,6 +4734,7 @@ const App = (() => {
     const list = $("#inventoryMovementList");
     const summary = $("#movementSummary");
     if (!list || !summary) return;
+    if(window.AllianceInteraction?.defer(list,'inventory-movements',()=>renderInventoryMovements()))return;
     if (state.movementLoading && !state.movementLoaded && !state.inventoryMovements.length) {
       summary.innerHTML = "";
       list.innerHTML = emptyState("Actualizando movimientos", "Estamos consultando el historial de inventario.", "refresh-cw");
@@ -5506,6 +5511,7 @@ const App = (() => {
     const recordsTarget = $("#incomeRecords");
     const summaryTarget = $("#incomeFilterSummary");
     if (!kpis || !payments || !recordsTarget) return;
+    if(window.AllianceInteraction?.defer(recordsTarget,'income-records',()=>renderIncomeReport()))return;
     const report = state.incomeReport;
     if (!report) {
       if ($("#moreIncomeRecords")) $("#moreIncomeRecords").hidden = true;
@@ -6197,6 +6203,7 @@ const App = (() => {
     const dialog = $("#accountDetailDialog");
     const target = $("#accountDetailContent");
     if (!dialog || !target || !state.activeAccountDetailId) return;
+    if(window.AllianceInteraction?.defer(dialog,'account-detail',renderAccountDetail))return;
     const session = state.sessions.find((entry) => entry.id === state.activeAccountDetailId);
     if (!session) {
       if(dialog.open&&!target.querySelector('[data-account-changed]')){
@@ -6258,6 +6265,7 @@ const App = (() => {
   const renderAccounts = () => {
     const box = $("#accountsPanel");
     if (!box) return;
+    if(window.AllianceInteraction?.defer(box,'accounts-panel',renderAccounts))return;
     const accountSessions = state.sessions.filter((session) => !isLocalWalkInSession(session));
     const renderSignature = JSON.stringify([
       state.business?.tax_rate,
