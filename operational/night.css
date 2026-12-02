@@ -1197,6 +1197,9 @@ html[data-appearance="dark"][data-appearance=dark] .materials-selection{border-c
 html[data-appearance="dark"][data-appearance=dark] .materials-selection [role=status]{color:var(--night-muted,var(--night-muted))}
 html[data-appearance="dark"][data-appearance=dark] .material-card.is-selected{border-color:var(--night-success)}
 html[data-appearance="dark"][data-appearance=dark] .materials-selection-actions .danger{color:var(--night-danger,var(--night-danger));border-color:var(--night-line,var(--night-line))}
+html[data-appearance="dark"] .material-stock-state.is-low{color:var(--night-warning);background:var(--night-warning-bg)}
+html[data-appearance="dark"] .material-stock-state.is-out{color:var(--night-danger);background:var(--night-danger-bg)}
+html[data-appearance="dark"] .material-card.material-low{border-left-color:var(--night-danger)}
 html[data-appearance="dark"] .ingredient-yield-dialog{border:1px solid var(--night-line);background:var(--night-surface)}
 html[data-appearance="dark"] .ingredient-yield-dialog header p{color:var(--night-muted)}
 html[data-appearance="dark"] .yield-purchase output,html[data-appearance="dark"] .yield-used output{border:1px solid var(--night-line);background:var(--night-raised);color:var(--night-text)}
@@ -1359,6 +1362,10 @@ html[data-appearance="dark"] .delivery-source-badge{border:1px solid var(--night
 html[data-appearance="dark"] .delivery-calendar .delivery-order-link{border:1px solid var(--night-info);background:var(--night-info-bg);color:var(--night-text)}
 html[data-appearance="dark"] .delivery-calendar .delivery-order-link:hover{background:var(--night-info-bg)}
 html[data-appearance="dark"] .delivery-calendar .delivery-order-link:focus-visible{outline:3px solid var(--night-info)}
+html[data-appearance="dark"] .delivery-fulfillment{color:var(--night-text);background:var(--night-warning-bg)}
+html[data-appearance="dark"] .delivery-fulfillment.is-delivered{color:var(--night-success);background:var(--night-raised)}
+html[data-appearance="dark"] .delivery-completed-at{color:var(--night-muted)}
+html[data-appearance="dark"] .cost-saved-first-head p{color:var(--night-muted)}
 html[data-appearance="dark"] .sales-statistics,html[data-appearance="dark"] .ss-dialog,html[data-appearance="dark"] .ss-unavailable{--ss-muted:var(--night-muted)}
 html[data-appearance="dark"] .ss-unavailable{border:1px solid var(--night-line);background:var(--night-raised)}
 html[data-appearance="dark"] .ss-open{color:var(--night-success);border-color:var(--night-line);background:var(--night-raised)}
@@ -1455,6 +1462,9 @@ html[data-appearance="dark"][data-appearance=dark] :is(.stock-home-bell,.stock-a
 html[data-appearance="dark"][data-appearance=dark] :is(.stock-push-card,.stock-alert-item,.stock-alert-empty){border-color:var(--night-line,var(--night-line))}
 html[data-appearance="dark"][data-appearance=dark] :is(.stock-push-copy p,.stock-alert-intro,.stock-alert-item p){color:var(--night-muted,var(--night-muted))}
 html[data-appearance="dark"][data-appearance=dark] :is(.stock-push-heading strong,.stock-alert-item h3){color:var(--night-text,var(--night-text))}
+html[data-appearance="dark"] .stock-order-notice{background:linear-gradient(135deg,var(--night-surface),var(--night-surface))!important;border-color:var(--night-line)!important}
+html[data-appearance="dark"] .stock-order-notice .stock-order-date{color:var(--night-text)}
+html[data-appearance="dark"] .stock-order-notice .stock-alert-state{color:var(--night-info);background:var(--night-info-bg)}
 html[data-appearance="dark"] .stock-alert-dialog header .stock-view-button{border:1px solid var(--night-line);background:var(--night-raised);color:var(--night-text)}
 html[data-appearance="dark"] .transfer-intro{border:1px solid var(--night-line);background:linear-gradient(120deg,var(--night-raised),var(--night-raised));color:var(--night-text)}
 html[data-appearance="dark"] .transfer-intro small{color:var(--night-muted)}

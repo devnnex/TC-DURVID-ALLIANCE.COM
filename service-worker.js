@@ -1,5 +1,5 @@
 /* Cache public application files only. API requests and account data never enter this cache. */
-const BUILD_VERSION='105d69b2d316914446b4c321';
+const BUILD_VERSION='2677df724c014cbf66404018';
 const ROOT=new URL(self.location.pathname.includes('/negocios/')?'../../':'./',self.location.href);
 const CACHE_PREFIX='alliance-portal-'+encodeURIComponent(ROOT.pathname)+':';
 const PORTAL_CACHE=CACHE_PREFIX+BUILD_VERSION;
@@ -26,13 +26,13 @@ async function noticeIcon(data,folder){
 self.addEventListener('push',event=>{
  event.waitUntil((async()=>{
   let data;try{data=event.data?.json();}catch{return;}
-  if(!['stock-alert','staff-login','ingredient-transfer','sales-gate'].includes(data?.type)||!/^[-a-z0-9]{3,80}$/.test(data.branch||'')||typeof data.body!=='string'||typeof data.title!=='string')return;
+  if(!['stock-alert','gcobarf-order-scheduled','staff-login','ingredient-transfer','sales-gate'].includes(data?.type)||!/^[-a-z0-9]{3,80}$/.test(data.branch||'')||typeof data.body!=='string'||typeof data.title!=='string')return;
   const folder=['cafeteria','cocteleria','gcobarf'].includes(data.branch)?data.branch:'sucursal';
-  const url=new URL('negocios/'+folder+'/admin.html',ROOT);if(folder==='sucursal')url.searchParams.set('branch',data.branch);url.searchParams.set('stock-alert','1');if(data.type==='ingredient-transfer')url.searchParams.set('ingredient-transfer','1');url.hash=['staff-login','sales-gate'].includes(data.type)?'dashboard':['cafeteria','cocteleria'].includes(data.branch)?'materials':'inventory';
+  const url=new URL('negocios/'+folder+'/admin.html',ROOT);if(folder==='sucursal')url.searchParams.set('branch',data.branch);url.searchParams.set('stock-alert','1');if(data.type==='ingredient-transfer')url.searchParams.set('ingredient-transfer','1');url.hash=['staff-login','sales-gate','gcobarf-order-scheduled'].includes(data.type)?'dashboard':['cafeteria','cocteleria'].includes(data.branch)?'materials':'inventory';
   // Wake existing inboxes through the push already received, without adding a polling loop.
   for(const client of await self.clients.matchAll({type:'window',includeUncontrolled:true}))if(new URL(client.url).pathname===url.pathname)client.postMessage({type:'alliance-notice',branch:data.branch});
   const icon=await noticeIcon(data,folder);
-  await self.registration.showNotification(data.title.slice(0,180),{body:data.body.slice(0,1600),icon,tag:'stock-'+data.branch+'-'+String(data.id).slice(0,64),renotify:true,data:{kind:'stock-alert',url:url.href},actions:[{action:'inventory',title:data.type==='sales-gate'?'Revisar caja':data.type==='staff-login'?'Ver equipo':data.type==='ingredient-transfer'?'Revisar envío':'Revisar insumos'}]});
+  await self.registration.showNotification(data.title.slice(0,180),{body:data.body.slice(0,1600),icon,tag:'stock-'+data.branch+'-'+String(data.id).slice(0,64),renotify:true,data:{kind:'stock-alert',url:url.href},actions:[{action:'inventory',title:data.type==='gcobarf-order-scheduled'?'Ver pedido':data.type==='sales-gate'?'Revisar caja':data.type==='staff-login'?'Ver equipo':data.type==='ingredient-transfer'?'Revisar envío':'Revisar insumos'}]});
  })());
 });
 self.addEventListener('notificationclick',event=>{

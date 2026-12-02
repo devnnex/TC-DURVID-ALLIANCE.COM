@@ -101,7 +101,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos_store AS
   BEGIN
     SELECT slug INTO branch_slug FROM locations WHERE business_id=b AND id=l;
     IF branch_slug<>'gcobarf' OR account.get_string('delivery_date') IS NULL THEN RETURN;END IF;
-    IF account.get_string('status')='cancelled' THEN RETURN;END IF;
+    IF account.get_string('delivery_status')='delivered' THEN alliance_security.fail(409,'DELIVERY_COMPLETED','La entrega ya salió del inventario. Conserva su historial y registra el pago pendiente.');END IF;IF account.get_string('status')='cancelled' THEN RETURN;END IF;
     IF account.get_string('status')<>'open' THEN alliance_security.fail(409,'CLOSED_ACCOUNT','La entrega ya fue cobrada o cerrada. Conserva su historial.');END IF;
     FOR x IN(SELECT id,data_json FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='session_items' AND JSON_VALUE(data_json,'$.session_id')=sid AND NVL(JSON_VALUE(data_json,'$.status'),'served')<>'cancelled') LOOP
       before_json:=x.data_json;line:=JSON_OBJECT_T(before_json);line.put('status','cancelled');line.put('updated_by_user_id',u);line.put('updated_at',stamp);put_document(b,l,'session_items',x.id,line);audit(u,b,'POS_SESSION_ITEMS',x.id,before_json,line.to_clob);
@@ -158,7 +158,9 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos_store AS
         IF entity_value='restaurant_tables' THEN SELECT COUNT(*) INTO n FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity='table_sessions' AND JSON_VALUE(data_json,'$.table_id')=id_value AND JSON_VALUE(data_json,'$.status')='open';IF n>0 THEN alliance_security.fail(409,'OPEN_ACCOUNT','La mesa tiene una cuenta abierta.');END IF;END IF;
         DELETE FROM alliance_pos_documents WHERE business_id=p_business AND location_id=p_location AND entity=entity_value AND id=id_value;
       ELSIF op<>'select' THEN
-        old_json:=JSON_OBJECT_T(row_json.to_clob);keys_json:=patch.get_keys;
+        old_json:=JSON_OBJECT_T(row_json.to_clob);
+        IF entity_value='table_sessions' AND old_json.get_string('delivery_status')='delivered' AND (patch.get_string('status')='cancelled' OR patch.has('customer_id') OR patch.has('delivery_date') OR patch.has('delivery_time')) THEN alliance_security.fail(409,'DELIVERY_COMPLETED','La entrega ya fue realizada. Puedes registrar su pago pendiente.');END IF;
+        IF entity_value='session_items' THEN parent:=document(p_business,p_location,'table_sessions',NVL(patch.get_string('session_id'),old_json.get_string('session_id')));IF parent IS NOT NULL AND parent.get_string('delivery_status')='delivered' THEN alliance_security.fail(409,'DELIVERY_COMPLETED','Los productos ya fueron entregados. No cambies las cantidades de esta entrega.');END IF;END IF;keys_json:=patch.get_keys;
         FOR j IN 1..keys_json.COUNT LOOP IF keys_json(j)<>'id' THEN row_json.put(keys_json(j),patch.get(keys_json(j)));END IF;END LOOP;
         row_json.remove('restaurant_tables');row_json.remove('session_items');row_json.remove('menu_categories');row_json.put('updated_at',stamp);
         IF entity_value IN('menu_categories','menu_items') THEN name_value:=alliance_security.text_value(row_json,'name',160);END IF;
@@ -208,6 +210,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_pos_store AS
         ELSIF entity_value='session_items' THEN
           IF row_json.get_string('status')='cancelled' AND NOT alliance_security.location_owner(p_user,p_business,p_location) THEN alliance_security.fail(403,'FORBIDDEN','Solo un jefe puede retirar consumos.');END IF;
           parent:=document(p_business,p_location,'table_sessions',row_json.get_string('session_id'));IF parent IS NULL OR parent.get_string('status')<>'open' THEN alliance_security.fail(409,'CLOSED_ACCOUNT','La cuenta no esta abierta.');END IF;
+          IF parent.get_string('delivery_status')='delivered' THEN alliance_security.fail(409,'DELIVERY_COMPLETED','Los productos ya fueron entregados. Registra el pago pendiente sin cambiar las cantidades.');END IF;
           SELECT slug INTO branch_slug FROM locations WHERE business_id=p_business AND id=p_location;IF branch_slug='gcobarf' AND NVL(row_json.get_string('status'),'served')<>'cancelled' AND NVL(row_json.get_number('unit_price'),0)<=0 THEN alliance_security.fail(400,'PRICE_REQUIRED','Escribe un precio de venta mayor que cero antes de agregar el producto.');END IF;
           IF row_json.get_number('quantity') IS NULL OR row_json.get_number('quantity')<=0 OR row_json.get_number('quantity')>10000 OR row_json.get_number('unit_price') IS NULL OR row_json.get_number('unit_price')<0 THEN alliance_security.fail(400,'INVALID_INPUT','Cantidad o precio invalido.');END IF;
           IF row_json.get_string('menu_item_id') IS NOT NULL THEN parent:=document(p_business,p_location,'menu_items',row_json.get_string('menu_item_id'));IF parent IS NULL THEN alliance_security.fail(403,'FORBIDDEN','Producto no disponible.');END IF;END IF;

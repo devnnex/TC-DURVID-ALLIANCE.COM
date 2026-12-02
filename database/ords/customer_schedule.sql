@@ -1,8 +1,37 @@
 CREATE OR REPLACE PACKAGE alliance_customer_schedule AUTHID DEFINER AS
   PROCEDURE update_customer(u VARCHAR2,b VARCHAR2,l VARCHAR2,id_value VARCHAR2,body JSON_OBJECT_T,old JSON_OBJECT_T,o IN OUT JSON_OBJECT_T);
+  FUNCTION run_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) RETURN JSON_OBJECT_T;
 END;
 /
 CREATE OR REPLACE PACKAGE BODY alliance_customer_schedule AS
+  FUNCTION run_action(u VARCHAR2,b VARCHAR2,l VARCHAR2,a VARCHAR2,p JSON_OBJECT_T) RETURN JSON_OBJECT_T IS
+    result_value JSON_OBJECT_T:=JSON_OBJECT_T('{"ok":true}');account JSON_OBJECT_T;invoice JSON_OBJECT_T;hold_value JSON_OBJECT_T;lines JSON_ARRAY_T;line JSON_OBJECT_T;payments JSON_ARRAY_T;payment JSON_OBJECT_T;
+    session_id VARCHAR2(80);name_value VARCHAR2(160);slug_value VARCHAR2(80);before_value CLOB;pending NUMBER;credit_value NUMBER;has_sale NUMBER;debt_count NUMBER;n NUMBER;hidden_count NUMBER:=0;version_value NUMBER;
+  BEGIN
+    alliance_security.require_location(u,b,l,'service.write');SELECT slug INTO slug_value FROM locations WHERE business_id=b AND id=l;IF slug_value<>'gcobarf' THEN alliance_security.fail(403,'FORBIDDEN','Esta acción pertenece al calendario de GCoBarF.');END IF;alliance_pos_store.lock_scope(b,l);
+    IF a='gcobarf_delivery_deliver' THEN
+      alliance_security.keys_only(p,'sessionId,expectedRevision');session_id:=alliance_security.text_value(p,'sessionId',80);account:=alliance_pos_store.document(b,l,'table_sessions',session_id);
+      IF account IS NULL OR account.get_string('delivery_date') IS NULL OR account.get_string('status')='cancelled' THEN alliance_security.fail(404,'NOT_FOUND','La entrega no está disponible.');END IF;
+      result_value.put('sessionId',session_id);IF account.get_string('delivery_status')='delivered' THEN result_value.put('duplicate',TRUE);RETURN result_value;END IF;
+      SELECT version INTO version_value FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='table_sessions' AND id=session_id;
+      IF p.has('expectedRevision') AND alliance_operations.numeric_value(p,'expectedRevision')<>version_value THEN alliance_security.fail(409,'VERSION_CONFLICT','La entrega cambió. Actualiza antes de confirmarla.');END IF;
+      SELECT COUNT(*) INTO n FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='session_items' AND JSON_VALUE(data_json,'$.session_id')=session_id AND NVL(JSON_VALUE(data_json,'$.status'),'confirmed')<>'cancelled' AND JSON_VALUE(data_json,'$.quantity' RETURNING NUMBER)>0;
+      IF n=0 THEN alliance_security.fail(400,'INVALID_INPUT','Agrega los productos antes de marcar la entrega.');END IF;
+      alliance_production.reconcile(u,b,l);before_value:=account.to_clob;SELECT full_name INTO name_value FROM users WHERE business_id=b AND id=u;
+      account.put('delivery_status','delivered');account.put('delivered_at',alliance_pos_store.stamp);account.put('delivered_by',u);account.put('delivered_by_name',name_value);
+      alliance_pos_store.put_document(b,l,'table_sessions',session_id,account);alliance_pos_store.audit(u,b,'DELIVERY_DELIVERED',session_id,before_value,account.to_clob);
+    ELSIF a='gcobarf_calendar_clear' THEN
+      alliance_security.keys_only(p,'');IF NOT alliance_security.location_owner(u,b,l) THEN alliance_security.fail(403,'FORBIDDEN','Solo el jefe puede limpiar el calendario.');END IF;
+      FOR x IN(SELECT id,data_json FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='table_sessions' AND JSON_VALUE(data_json,'$.delivery_date') IS NOT NULL AND NVL(JSON_VALUE(data_json,'$.calendar_hidden'),'false')<>'true' AND JSON_VALUE(data_json,'$.status')<>'cancelled') LOOP
+        has_sale:=0;pending:=0;FOR sale IN(SELECT id,invoice_json FROM alliance_pos_sales WHERE business_id=b AND location_id=l AND session_id=x.id AND voided=0) LOOP
+          has_sale:=has_sale+1;SELECT COUNT(*),NVL(SUM(GREATEST(0,JSON_VALUE(data_json,'$.total' RETURNING NUMBER)-JSON_VALUE(data_json,'$.paid' RETURNING NUMBER))),0) INTO debt_count,credit_value FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='op_debts' AND NVL(JSON_VALUE(data_json,'$.voided'),'false')<>'true' AND (id=sale.id OR JSON_VALUE(data_json,'$.saleId')=sale.id);pending:=pending+credit_value;
+          IF debt_count=0 THEN invoice:=JSON_OBJECT_T(sale.invoice_json);payments:=invoice.get_array('payments');IF payments IS NOT NULL THEN FOR j IN 0..payments.get_size-1 LOOP payment:=TREAT(payments.get(j) AS JSON_OBJECT_T);IF payment.get_string('method')='credit' THEN pending:=pending+payment.get_number('amount');END IF;END LOOP;END IF;END IF;
+        END LOOP;
+        IF has_sale>0 AND pending=0 THEN account:=JSON_OBJECT_T(x.data_json);account.put('calendar_hidden',TRUE);account.put('calendar_hidden_at',alliance_pos_store.stamp);alliance_pos_store.put_document(b,l,'table_sessions',x.id,account);hidden_count:=hidden_count+1;END IF;
+      END LOOP;result_value.put('hiddenCount',hidden_count);alliance_pos_store.audit(u,b,'DELIVERY_CALENDAR_CLEARED',l,NULL,result_value.to_clob);
+    ELSE alliance_security.fail(400,'INVALID_INPUT','Acción de calendario no disponible.');END IF;
+    RETURN result_value;
+  END;
   PROCEDURE update_customer(u VARCHAR2,b VARCHAR2,l VARCHAR2,id_value VARCHAR2,body JSON_OBJECT_T,old JSON_OBJECT_T,o IN OUT JSON_OBJECT_T) IS at_value VARCHAR2(30):=alliance_activity.occurred_at;
   BEGIN
     alliance_security.require_location(u,b,l,'customers.write');

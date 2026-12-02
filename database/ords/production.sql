@@ -59,7 +59,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_production AS
       wanted:=JSON_OBJECT_T();IF account.get_string('status')='open' THEN
         FOR i IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='session_items' AND JSON_VALUE(data_json,'$.session_id')=x.id AND NVL(JSON_VALUE(data_json,'$.status'),'served')<>'cancelled') LOOP
           line:=JSON_OBJECT_T(i.data_json);product_value:=line.get_string('menu_item_id');IF product_value IS NOT NULL THEN
-            SELECT COUNT(*) INTO n FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='op_recipes' AND id=product_value;
+            SELECT COUNT(*) INTO n FROM alliance_pos_documents recipe WHERE business_id=b AND location_id=l AND entity='op_recipes' AND id=product_value AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents batch WHERE batch.business_id=b AND batch.location_id=l AND batch.entity='op_productions' AND JSON_VALUE(batch.data_json,'$.productId')=product_value AND JSON_VALUE(batch.data_json,'$.output' RETURNING NUMBER)>0);
             IF n>0 THEN alliance_security.fail(409,'PRODUCTION_REQUIRED','Agrega la producción terminada al inventario antes de programar su entrega.');END IF;
             wanted.put(product_value,NVL(wanted.get_number(product_value),0)+line.get_number('quantity'));
           END IF;

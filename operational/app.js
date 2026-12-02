@@ -4168,7 +4168,7 @@ const App = (() => {
   const consumptionCapacities = () => window.MaterialsPanel?.selectionCapacities(state.consumptionDrafts.filter((_,i)=>i!==state.consumptionDraftEditIndex),$('#consumptionForm')?.session_item_id.value);
   const consumptionAvailability = (item, capacities) => {
     const inventory = inventoryFor(item), tracked = Object.prototype.hasOwnProperty.call(state.inventoryMeta, item.id);
-    const portions = capacities?.get(item.id) ?? window.MaterialsPanel?.available(item.id);
+    const portions = window.BRANCH_CONFIG?.slug==='gcobarf'?null:capacities?.get(item.id) ?? window.MaterialsPanel?.available(item.id);
     const prepared = recipeInventory() && (portions != null || OracleDb.isPrepared?.(item.id));
     const pending = state.consumptionDrafts.filter((_,i)=>i!==state.consumptionDraftEditIndex).filter(d=>d.menuItemId===item.id).reduce((n,d)=>n+d.quantity,0);
     const quantity = portions != null ? portions : prepared ? null : tracked ? Math.max(0, inventory.stock - pending) : null;
@@ -4177,6 +4177,7 @@ const App = (() => {
   };
   const renderConsumptionCatalog = (searchValue = '', capacities) => {
     if (!$('#consumptionDialog')?.open) return;
+    if(window.BRANCH_CONFIG?.slug==='gcobarf'){$('#consumptionCatalog')?.remove();return;}
     const preview = $('#tableConsumptionPreview'), selection = $('#consumptionSelection');
     if (preview && selection && !preview.closest('.consumption-cart')) {
       const cart = document.createElement('aside');cart.className = 'consumption-cart';cart.setAttribute('aria-label','Consumo y selección de la cuenta');preview.before(cart);cart.append(preview,selection);
@@ -5900,9 +5901,9 @@ const App = (() => {
       }
 
       await new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
-      if (!isAppsScriptConfigured()) throw new Error("El respaldo remoto no está configurado.");
+      if (!(section==='movements'&&window.BRANCH_CONFIG?.slug==='gcobarf')&&!isAppsScriptConfigured()) throw new Error("El respaldo remoto no está configurado.");
       await waitForRemoteQueue();
-      const result = await appsScriptRequest(settings.action, {}, 40000);
+      const result = section==='movements'&&window.BRANCH_CONFIG?.slug==='gcobarf'?await OracleDb.remote('clear_inventory_movements',{}):await appsScriptRequest(settings.action, {}, 40000);
       if (!result?.ok || result.cleared !== true) throw new Error(result?.error || "No fue posible completar el reinicio.");
       if (section === "inventory") {
         state.items = [];
@@ -7913,6 +7914,7 @@ const App = (() => {
     state.consumptionDrafts = [];
     state.consumptionDraftEditIndex = -1;
     const session = state.sessions.find((entry) => entry.id === sessionId);
+    if(window.BRANCH_CONFIG?.slug==='gcobarf'&&session?.delivery_status==='delivered'){toast('Los productos ya se entregaron. Puedes registrar su pago desde el calendario.','error');return;}
     form.payer_name.value = session?.payer_name || "";
     renderDeliverySourceBadge(session);
     form.quantity.value = "";

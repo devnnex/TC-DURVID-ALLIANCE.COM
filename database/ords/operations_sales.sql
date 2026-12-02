@@ -7,7 +7,9 @@ CREATE OR REPLACE PACKAGE alliance_operations_sales AUTHID DEFINER AS
 END;
 /
 CREATE OR REPLACE PACKAGE BODY alliance_operations_sales AS
-  FUNCTION recipe_for(b VARCHAR2,l VARCHAR2,product VARCHAR2) RETURN JSON_OBJECT_T IS BEGIN RETURN alliance_operations.get_row(b,l,'recipes',product);END;
+  FUNCTION recipe_for(b VARCHAR2,l VARCHAR2,product VARCHAR2) RETURN JSON_OBJECT_T IS n NUMBER;BEGIN
+    SELECT COUNT(*) INTO n FROM locations loc WHERE loc.business_id=b AND loc.id=l AND loc.slug='gcobarf' AND EXISTS(SELECT 1 FROM alliance_pos_documents d WHERE d.business_id=b AND d.location_id=l AND d.entity='op_productions' AND JSON_VALUE(d.data_json,'$.productId')=product AND JSON_VALUE(d.data_json,'$.output' RETURNING NUMBER)>0);
+    IF n>0 THEN RETURN NULL;END IF;RETURN alliance_operations.get_row(b,l,'recipes',product);END;
   PROCEDURE guard_recipes(b VARCHAR2,l VARCHAR2,expected JSON_OBJECT_T) IS fields JSON_KEY_LIST;current JSON_OBJECT_T;previous_recipe JSON_OBJECT_T;old_lines JSON_ARRAY_T;new_lines JSON_ARRAY_T;a JSON_OBJECT_T;c JSON_OBJECT_T;BEGIN
     IF expected IS NULL THEN RETURN;END IF;fields:=expected.get_keys;IF fields.COUNT>500 THEN alliance_security.fail(400,'INVALID_INPUT','Demasiados productos.');END IF;
     FOR i IN 1..fields.COUNT LOOP current:=recipe_for(b,l,fields(i));

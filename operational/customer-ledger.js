@@ -17,7 +17,7 @@ globalThis.AllianceCustomerLedger=(()=>{
     const paid=!!sale&&!legacyCredit&&pending===0;
     const payments=sale?[{id:sale.id,createdAt:sale.createdAt,reference:sale.reference,payments:(sale.payments||[]).filter(p=>p.method!=='credit'),applied:money((sale.payments||[]).filter(p=>p.method!=='credit').reduce((n,p)=>n+p.amount,0))},...receipts].filter(p=>p.applied>0).sort((a,b)=>String(a.createdAt||a.at).localeCompare(String(b.createdAt||b.at))):[];
     const paidAt=paid?(payments.at(-1)?.createdAt||payments.at(-1)?.at||sale.createdAt):'';
-    return {...context(data,{sessionId:session.id}),id:session.id,session,sale,items,total,pending:legacyCredit?money(sale.payments.filter(p=>p.method==='credit').reduce((n,p)=>n+p.amount,0)):pending,paid,paidAt,payments,status:paid?'Pagado':payments.length?'Pago parcial':'Pendiente de pago'};
+    return {...context(data,{sessionId:session.id}),id:session.id,session,sale,items,total,pending:legacyCredit?money(sale.payments.filter(p=>p.method==='credit').reduce((n,p)=>n+p.amount,0)):pending,paid,paidAt,payments,delivered:session.delivery_status==='delivered',deliveredAt:session.delivered_at||'',status:paid?'Pagado':payments.length?'Pago parcial':'Pendiente de pago'};
   }
   function history(data,customerId){
     const s=source(data),appointments=s.sessions.filter(v=>v.customer_id===customerId&&v.delivery_date&&v.status!=='cancelled').map(v=>appointment(data,v));
@@ -38,7 +38,7 @@ globalThis.AllianceCustomerLedger=(()=>{
     if(!related&&!returned)return null;
     const account=session||{id:row.sessionId||sale?.sessionId,customer_id:row.customerId,delivery_date:row.deliveryDate,delivery_time:row.deliveryTime};
     const a=appointment(data,account),paid=a.paid;
-    return {...a,state:returned?'returned':paid?'sold':'reserved',label:returned?'Devuelto':paid?'Vendido':'Apartado',paymentLabel:returned?'Devolución':paid?'Pagado':a.payments.length?'Pago parcial':'Pendiente de pago',unitsLabel:returned?'Unidades devueltas':paid?'Unidades vendidas':'Unidades apartadas'};
+    return {...a,state:returned?'returned':paid?'sold':a.delivered?'delivered':'reserved',label:returned?'Devuelto':paid?'Vendido':a.delivered?'Entregado':'Apartado',paymentLabel:returned?'Devolución':paid?'Pagado':a.payments.length?'Pago parcial':'Pendiente de pago',unitsLabel:returned?'Unidades devueltas':paid?'Unidades vendidas':a.delivered?'Unidades entregadas':'Unidades apartadas'};
   }
   function color(id){let hash=0;for(const c of String(id))hash=(hash*31+c.charCodeAt(0))>>>0;return 'hsl('+hash%360+' 52% 35%)';}
   return {context,appointment,history,collectionItems,filterMovements,movementValue,movement,prettyDay,prettyMoment,localDay,color};

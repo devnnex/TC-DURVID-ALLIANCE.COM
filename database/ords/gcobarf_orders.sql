@@ -23,7 +23,7 @@ CREATE OR REPLACE PACKAGE BODY alliance_gcobarf_orders AS
       FROM alliance_pos_stock s JOIN products p ON p.business_id=s.business_id AND p.id=s.product_id
       JOIN product_categories c ON c.business_id=p.business_id AND c.id=p.category_id
       JOIN alliance_pos_documents d ON d.business_id=s.business_id AND d.location_id=s.location_id AND d.entity='menu_items' AND d.id=s.product_id
-      WHERE s.business_id=b AND s.location_id=l AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents recipe WHERE recipe.business_id=b AND recipe.location_id=l AND recipe.entity='op_recipes' AND recipe.id=p.id)
+      WHERE s.business_id=b AND s.location_id=l
       ORDER BY p.name) LOOP
       menu:=JSON_OBJECT_T(x.data_json);o:=JSON_OBJECT_T();o.put('id',x.id);o.put('name',x.name);o.put('category',x.category);o.put('price',x.price_minor/100);
       o.put('stock',GREATEST(0,FLOOR(x.stock)));o.put('unit',x.unit_name);o.put('available',x.active=1 AND x.stock>=1 AND x.price_minor>0 AND NVL(menu.get_boolean('is_available'),TRUE));
@@ -93,8 +93,8 @@ CREATE OR REPLACE PACKAGE BODY alliance_gcobarf_orders AS
       item:=TREAT(items.get(i) AS JSON_OBJECT_T);alliance_security.keys_only(item,'productId,quantity,unitPrice');product_value:=alliance_security.text_value(item,'productId',36);quantity_value:=alliance_operations.numeric_value(item,'quantity',1,10000);
       IF MOD(quantity_value,1)<>0 OR seen.has(product_value) THEN alliance_security.fail(400,'INVALID_INPUT','Revisa las cantidades y los productos repetidos.');END IF;seen.put(product_value,TRUE);
       menu:=alliance_pos_store.document(b,l,'menu_items',product_value);
-      SELECT COUNT(*) INTO n FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='op_recipes' AND id=product_value;
-      IF menu IS NULL OR n>0 THEN alliance_security.fail(409,'PRODUCT_UNAVAILABLE','Un producto ya no esta disponible. Revisa tu pedido.');END IF;
+      SELECT COUNT(*) INTO n FROM alliance_pos_documents recipe WHERE business_id=b AND location_id=l AND entity='op_recipes' AND id=product_value AND NOT EXISTS(SELECT 1 FROM alliance_pos_documents batch WHERE batch.business_id=b AND batch.location_id=l AND batch.entity='op_productions' AND JSON_VALUE(batch.data_json,'$.productId')=product_value AND JSON_VALUE(batch.data_json,'$.output' RETURNING NUMBER)>0);
+      IF menu IS NULL OR (n>0) THEN alliance_security.fail(409,'PRODUCT_UNAVAILABLE','Un producto ya no esta disponible. Revisa tu pedido.');END IF;
       BEGIN SELECT p.price_minor/100,p.active,s.stock INTO price_value,active_value,stock_value FROM products p JOIN alliance_pos_stock s ON s.business_id=p.business_id AND s.product_id=p.id WHERE p.business_id=b AND p.id=product_value AND s.location_id=l FOR UPDATE OF s.stock;
       EXCEPTION WHEN NO_DATA_FOUND THEN alliance_security.fail(409,'PRODUCT_UNAVAILABLE','Un producto ya no esta disponible.');END;
       IF active_value<>1 OR NOT NVL(menu.get_boolean('is_available'),TRUE) OR price_value<=0 OR stock_value<quantity_value THEN alliance_security.fail(409,'INSUFFICIENT_STOCK','No quedan suficientes unidades de '||SUBSTR(menu.get_string('name'),1,90)||'. Revisa tu pedido.');END IF;
@@ -115,7 +115,12 @@ CREATE OR REPLACE PACKAGE BODY alliance_gcobarf_orders AS
     END LOOP;
     alliance_production.reconcile(u,b,l);alliance_pos_store.reconcile_session(u,b,l,sid);
     order_row:=JSON_OBJECT_T();order_row.put('sessionId',sid);order_row.put('number','GCO-'||UPPER(SUBSTR(REPLACE(sid,'-',''),1,12)));order_row.put('fingerprint',fingerprint);alliance_pos_store.put_document(b,l,'op_onlineorders',order_key,order_row);
-    alliance_pos_store.audit(u,b,'GCOBARF_ONLINE_ORDER',sid,NULL,account.to_clob);RETURN receipt(b,l,order_row);
+    alliance_pos_store.audit(u,b,'GCOBARF_ONLINE_ORDER',sid,NULL,account.to_clob);
+    DECLARE event_value JSON_OBJECT_T:=JSON_OBJECT_T();event_id VARCHAR2(64):=alliance_security.hash_text('gco-order:'||sid);event_body CLOB;total_value NUMBER:=0;summary_items JSON_ARRAY_T:=JSON_ARRAY_T();summary_item JSON_OBJECT_T;BEGIN
+      FOR entry IN(SELECT data_json FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='session_items' AND JSON_VALUE(data_json,'$.session_id')=sid AND NVL(JSON_VALUE(data_json,'$.status'),'confirmed')<>'cancelled') LOOP line:=JSON_OBJECT_T(entry.data_json);summary_item:=JSON_OBJECT_T();summary_item.put('name',line.get_string('item_name'));summary_item.put('quantity',line.get_number('quantity'));summary_items.append(summary_item);total_value:=total_value+line.get_number('quantity')*line.get_number('unit_price');END LOOP;
+      event_value.put('id',event_id);event_value.put('kind','gcobarf-order-scheduled');event_value.put('name',name_value);event_value.put('customerName',name_value);event_value.put('sessionId',sid);event_value.put('deliveryDate',date_value);event_value.put('deliveryTime',time_value);event_value.put('items',summary_items);event_value.put('total',total_value);event_value.put('at',alliance_pos_store.stamp);event_value.put('body',name_value||' agendó su pedido para el '||date_value||' a las '||time_value||'.');
+      event_body:=event_value.to_clob;INSERT INTO alliance_notice_events(id,business_id,location_id,actor_user_id,kind,payload)VALUES(event_id,b,l,u,'gcobarf-order-scheduled',event_body);alliance_notices.changed(b,l);
+    END;RETURN receipt(b,l,order_row);
   END;
 END;
 /
