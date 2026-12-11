@@ -101,6 +101,13 @@ globalThis.AllianceMaterialsEngine=(()=>{
   function alertCapacities(state){return new Map((state.operations.recipes||[]).filter(r=>r.managed).map(r=>{let n=0;try{n=portions(state,r.productId);}catch{}return [r.productId,n];}));}
   function refreshAlerts(state,before,initialize=false){for(const [id,capacity]of alertCapacities(state)){const stock=state.stock?.[id];if(!stock)continue;if(capacity>(before.get(id)||0)||initialize&&!(stock.alertBaseQuantity>0)&&capacity>0)stock.alertBaseQuantity=capacity;if(Number.isFinite(stock.alertPercent))stock.minStock=(stock.alertBaseQuantity||0)*stock.alertPercent/100;}}
   function apply(state,command,actor){const alertBefore=alertCapacities(state),p=command.payload,k=command.command,s=state.operations,meta={id:command.id,at:new Date().toISOString(),actorId:actor.id,actorName:actor.full_name||actor.name};
+    if(k==='materials_history_clear'){
+      if(globalThis.BRANCH_CONFIG?.slug!=='gcobarf'||actor.role!=='boss')fail('Solo el jefe de GCoBarF puede eliminar este historial.','FORBIDDEN');
+      if(p.confirmation!=='ELIMINAR HISTORIAL'||Object.keys(p).some(key=>key!=='confirmation'))fail('Confirma la eliminación del historial.');
+      s.materialHistory=[];s.settings||={};s.settings.materialHistoryClearedAt=meta.at;
+      s.settings.materialHistoryBoundaryIds=(s.materialMovements||[]).filter(row=>row.at===meta.at).map(row=>row.id);
+      return state;
+    }
     if(k==='materials_delete_many'){
       if(actor.role!=='boss')fail('Solo un jefe puede eliminar insumos.','FORBIDDEN');
       if(!Array.isArray(p.ingredients)||!p.ingredients.length||p.ingredients.length>200)fail('Selecciona entre 1 y 200 insumos para eliminar.');const seen=new Set();

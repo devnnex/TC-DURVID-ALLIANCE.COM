@@ -156,6 +156,19 @@ CREATE OR REPLACE PACKAGE BODY alliance_materials AS
   BEGIN
     SELECT slug INTO slug_value FROM locations WHERE business_id=b AND id=l;
     alliance_security.require_location(u,b,l,CASE WHEN sync_mode THEN 'products.write' ELSE 'inventory.write' END);alliance_pos_store.lock_scope(b,l);
+    IF command_value='materials_history_clear' THEN
+      alliance_security.keys_only(p,'confirmation');
+      IF slug_value<>'gcobarf' OR NOT alliance_security.location_owner(u,b,l) THEN alliance_security.fail(403,'FORBIDDEN','Solo el jefe de GCoBarF puede eliminar este historial.');END IF;
+      IF NVL(p.get_string('confirmation'),'-')<>'ELIMINAR HISTORIAL' THEN alliance_security.fail(400,'INVALID_INPUT','Confirma la eliminacion del historial.');END IF;
+      old:=alliance_operations.get_row(b,l,'settings','primary');IF old IS NULL THEN old:=JSON_OBJECT_T();END IF;
+      SELECT COUNT(*) INTO n FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='op_materialhistory';
+      DELETE FROM alliance_pos_documents WHERE business_id=b AND location_id=l AND entity='op_materialhistory';
+      name_value:=alliance_pos_store.stamp;old.put('materialHistoryClearedAt',name_value);retirements:=JSON_ARRAY_T();
+      FOR boundary_row IN(SELECT id FROM alliance_raw_movements WHERE business_id=b AND location_id=l AND TO_CHAR(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"')=name_value)LOOP retirements.append(boundary_row.id);END LOOP;
+      old.put('materialHistoryBoundaryIds',retirements);alliance_operations.put_row(u,b,l,'settings','primary',old);
+      history_row:=JSON_OBJECT_T();history_row.put('removedRecords',n);history_row.put('clearedAt',name_value);alliance_pos_store.audit(u,b,'MATERIALS_HISTORY_CLEAR',l,NULL,history_row.to_clob);
+      IF sync_mode THEN RETURN JSON_OBJECT_T('{"ok":true}');END IF;RETURN alliance_operations.snapshot(u,b,l);
+    END IF;
     IF command_value IN('materials_delete','materials_delete_many') THEN
       IF NOT alliance_security.location_owner(u,b,l) THEN alliance_security.fail(403,'FORBIDDEN','Solo un jefe puede eliminar insumos.');END IF;
       IF command_value='materials_delete' THEN raw:=retirement_target(b,l,p);retire_ingredient(u,b,l,raw,job);

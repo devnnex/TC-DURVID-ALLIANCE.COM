@@ -1142,6 +1142,40 @@ html[data-appearance="dark"] .materials-shortage li span{color:var(--night-text)
 html[data-appearance="dark"] .materials-highlight{animation:alliance-night-material-focus 1s ease-in-out 6;outline:3px solid var(--night-success)}
 @media (prefers-reduced-motion:reduce){html[data-appearance="dark"] .materials-highlight{background:var(--night-success-bg)}}
 html[data-appearance="dark"] .materials-tabs button.primary{color:var(--night-text)}
+html[data-appearance="dark"] .gcobarf-materials .materials-tabs{border:1px solid var(--night-line);background:var(--night-surface)}
+html[data-appearance="dark"] .gcobarf-materials .materials-tabs button.primary{background:var(--night-success-bg)!important;color:var(--night-text)!important}
+html[data-appearance="dark"] .gcobarf-materials .materials-tabs button.ghost{color:var(--night-muted)}
+html[data-appearance="dark"] .gcobarf-materials .materials-tabs [data-material-refresh]{background:var(--night-raised);border:1px solid var(--night-line)!important;color:var(--night-text)}
+html[data-appearance="dark"] .gcobarf-materials .materials-tabs [data-material-sync]{color:var(--night-muted)}
+html[data-appearance="dark"] .materials-history-shell{--history-line:var(--night-text);--history-paper:var(--night-surface);--history-muted:var(--night-muted);--history-text:var(--night-text)}
+html[data-appearance="dark"] .materials-history-heading .eyebrow{color:var(--night-success)!important}
+html[data-appearance="dark"] .materials-history-clear{border:1px solid var(--night-line);background:var(--night-surface);color:var(--night-danger)}
+html[data-appearance="dark"] .materials-history-clear:hover:not(:disabled){background:var(--night-surface);border-color:var(--night-line)}
+html[data-appearance="dark"] .materials-history-reset{color:var(--night-success)}
+html[data-appearance="dark"] .materials-history-filters :is(input,select){border:1px solid var(--night-line);background:var(--night-surface)}
+html[data-appearance="dark"] .materials-history-filters :is(input,select):focus-visible{outline:2px solid var(--night-success);border-color:var(--night-success);background:var(--night-surface)}
+html[data-appearance="dark"] .materials-history-filters input::placeholder{color:var(--night-muted)}
+html[data-appearance="dark"] .materials-history-summary [role=status]{color:var(--night-text);background:var(--night-raised)}
+html[data-appearance="dark"] .materials-history-action{background:var(--night-raised);color:var(--night-muted)}
+html[data-appearance="dark"] .materials-history-action.is-in{color:var(--night-success);background:var(--night-raised)}
+html[data-appearance="dark"] .materials-history-action.is-out{color:var(--night-danger);background:var(--night-surface)}
+html[data-appearance="dark"] .materials-history-author{color:var(--night-muted)}
+html[data-appearance="dark"] .materials-history-record dl{border-top:1px solid var(--night-line)}
+html[data-appearance="dark"] .materials-history-reference{border-left:2px solid var(--night-line)}
+html[data-appearance="dark"] .materials-history-empty{border:1px dashed var(--night-line);background:var(--night-raised)}
+html[data-appearance="dark"] .materials-history-empty strong{color:var(--night-text)}
+html[data-appearance="dark"][data-appearance=dark] .gcobarf-materials .materials-tabs{border-color:var(--night-line)}
+html[data-appearance="dark"][data-appearance=dark] .gcobarf-materials .materials-tabs button.ghost{color:var(--night-muted)}
+html[data-appearance="dark"][data-appearance=dark] .gcobarf-materials .materials-tabs [data-material-refresh]{color:var(--night-muted);border-color:var(--night-line)!important}
+html[data-appearance="dark"][data-appearance=dark] .materials-history-shell{--history-line:var(--night-text);--history-muted:var(--night-muted);--history-text:var(--night-text)}
+html[data-appearance="dark"][data-appearance=dark] .materials-history-filters :is(input,select){border-color:var(--night-line);color:var(--night-text)}
+html[data-appearance="dark"][data-appearance=dark] .materials-history-record dl{border-color:var(--night-line)}
+html[data-appearance="dark"][data-appearance=dark] .materials-history-author{color:var(--night-muted)}
+html[data-appearance="dark"][data-appearance=dark] .materials-history-clear{color:var(--night-danger);border-color:var(--night-line)}
+html[data-appearance="dark"][data-appearance=dark] .materials-history-empty{border-color:var(--night-line)}
+html[data-appearance="dark"][data-appearance=dark] .materials-history-empty strong{color:var(--night-text)}
+html[data-appearance="dark"][data-appearance=dark] .materials-history-reset{color:var(--night-success)}
+html[data-appearance="dark"][data-appearance=dark] .materials-history-summary [role=status]{color:var(--night-muted)}
 html[data-appearance="dark"] .materials-value-summary{border:1px solid var(--night-line);background:var(--night-raised);color:var(--night-text)}
 html[data-appearance="dark"] .materials-row-grid .material-details b{color:var(--night-text)}
 html[data-appearance="dark"] .materials-row-grid .material-actions{border-left:1px solid var(--night-line)}
@@ -1218,6 +1252,14 @@ html[data-appearance="dark"] .loss-stage{border-bottom:1px solid var(--night-lin
 html[data-appearance="dark"] .loss-stage small{color:var(--night-muted)}
 html[data-appearance="dark"] #measuredLossDialog{background:var(--night-surface);color:var(--night-text)}
 html[data-appearance="dark"][data-appearance=dark] #measuredLossDialog{color:var(--night-text,var(--night-text))}
+html[data-appearance="dark"] #costing .gcobarf-production-ingredient .cost-line-loss{color:var(--night-muted)}
+html[data-appearance="dark"] #costing .gcobarf-production-ingredient .cost-line-loss.has-loss{border:1px solid var(--night-line);color:var(--night-success);background:var(--night-raised)}
+html[data-appearance="dark"] #costing .gcobarf-production-ingredient .cost-line-loss.has-loss:before{background:var(--night-success-bg)}
+html[data-appearance="dark"] #costing .gcobarf-production-ingredient :is([data-sheet-line],[data-sheet-final-weight]){border-color:var(--night-line);background:var(--night-surface)}
+html[data-appearance="dark"] #costing .gcobarf-production-ingredient :is([data-sheet-line],[data-sheet-final-weight]):focus-visible{outline:2px solid var(--night-success)}
+html[data-appearance="dark"] #costing .gcobarf-production-ingredient .gcobarf-ingredient-actions [data-sheet-remove]{color:var(--night-danger);background:var(--night-surface)}
+html[data-appearance="dark"][data-appearance=dark] #costing .gcobarf-production-ingredient .cost-line-loss.has-loss{color:var(--night-success);border-color:var(--night-line)}
+html[data-appearance="dark"][data-appearance=dark] #costing .gcobarf-production-ingredient :is([data-sheet-line],[data-sheet-final-weight]){border-color:var(--night-line);color:var(--night-text)}
 html[data-appearance="dark"] .alliance-floating{border:1px solid var(--night-line);background:var(--night-surface);color:var(--night-text)}
 html[data-appearance="dark"] .op-search-toggle{color:var(--night-muted)}
 html[data-appearance="dark"] .op-search-options button,html[data-appearance="dark"] .cost-stock-menu [role=option]{background:var(--night-surface);color:var(--night-text)}

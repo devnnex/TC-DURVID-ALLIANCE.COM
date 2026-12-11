@@ -24,19 +24,25 @@ for(const branch of ['gcobarf','cocteleria','cafeteria','sucursal'])test(branch+
     m.recipes=[recipe];w.OracleDb.local.setItem('costing-saved',JSON.stringify({model:m,revision:1}));
   },branch);
   await page.reload();await expect(page.locator('#costingReload')).toBeEnabled();
+  if(branch==='gcobarf')await page.locator('[data-sheet-open="recipe"]').click();
   await expect(page.getByRole('button',{name:'Configurar merma',exact:true})).toHaveCount(0);
   const weight=page.locator(branch==='gcobarf'?'[data-sheet-final-weight="0"]':'[data-j-final="0"]');
   const loss=page.locator(branch==='gcobarf'?'[data-sheet-loss="0"]':'[data-j-yield-badge="0"]');
   const lossOnly=['cafeteria','cocteleria'].includes(branch);
   await expect(loss).toHaveText(lossOnly?'':'Sin merma');if(lossOnly)await expect(loss).toBeHidden();await weight.fill('71.234567');
   await expect(loss).toBeVisible();await expect(loss).toHaveText(branch==='gcobarf'?'Merma: 3,77 kg (5,02 %)':lossOnly?'Merma: 5,02 %':'Merma 5,02 %');
-  if(branch==='gcobarf')await expect(loss.locator('..')).toHaveClass('cost-ingredient-cell');
+  if(branch==='gcobarf'){
+    await expect(loss.locator('..')).toHaveClass('cost-ingredient-cell');
+    await expect(page.locator('[data-sheet-merma]')).toHaveCount(0);
+    await expect(loss).toHaveClass(/has-loss/);
+    expect(await loss.evaluate(el=>getComputedStyle(el).color)).toBe('rgb(33, 117, 71)');
+  }
   await page.locator(branch==='gcobarf'?'[data-sheet-save]':'#costingSave').click();
   await expect(page.locator('#costingStatus')).toContainText(branch==='gcobarf'?'Guardado local':'Receta guardada');
   const stored=await page.evaluate(()=>JSON.parse((window as any).OracleDb.local.getItem('costing-saved')).model.recipes[0].lines[0]);
   if(branch==='gcobarf'){expect(stored.quantity).toBe(71.234567);expect(stored.initialQuantity).toBe(75);}
   else expect(stored.processing.clean).toBeCloseTo((1-71.234567/75)*100,10);
-  await page.reload();await expect(loss).toContainText('5,02 %');
+  await page.reload();if(branch==='gcobarf')await page.locator('[data-sheet-open="recipe"]').click();await expect(loss).toContainText('5,02 %');
   await weight.fill('75');await expect(loss).toHaveText(lossOnly?'':'Sin merma');if(lossOnly)await expect(loss).toBeHidden();
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
