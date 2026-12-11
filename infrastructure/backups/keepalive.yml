@@ -1,0 +1,26 @@
+name: Verificación independiente de JOLIVIA
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */4 * * *'
+permissions: {}
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      DISPATCH_TOKEN: ${{ secrets.ALLIANCE_DISPATCH_TOKEN }}
+    steps:
+      - name: Mantener la verificación pública activa
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint='https://api.github.com/repos/devnnex/TC-DURVID-ALLIANCE.COM/actions/workflows/oracle-backups.yml'
+          state=$(curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $DISPATCH_TOKEN" "$endpoint" | jq -r .state)
+          if [ "$state" = 'disabled_inactivity' ]; then
+            curl --fail --silent --show-error --max-time 30 -X PUT -H "Authorization: Bearer $DISPATCH_TOKEN" "$endpoint/enable"
+          elif [ "$state" != 'active' ]; then
+            echo 'La verificación fue deshabilitada; requiere revisión.'
+            exit 1
+          fi
+          curl --fail --silent --show-error --retry 2 --max-time 30 -X POST -H "Authorization: Bearer $DISPATCH_TOKEN" -H 'Content-Type: application/json' --data '{"ref":"main"}' "$endpoint/dispatches"

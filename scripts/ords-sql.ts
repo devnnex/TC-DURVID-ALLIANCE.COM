@@ -7,7 +7,9 @@ export async function executeSql(sql:string){
   const user=process.env.ORACLE_USER||'ADMIN';
   const password=process.env.ORACLE_PASSWORD||Buffer.from(process.env.ORACLE_PASSWORD_BASE64||'','base64').toString('utf8');
   if(!password)throw new Error('Falta la contraseña en .env privado.');
-  const response=await fetch(ordsRoot+'_/sql',{method:'POST',headers:{'Content-Type':'application/sql',Authorization:'Basic '+Buffer.from(user+':'+password).toString('base64')},body:sql,signal:AbortSignal.timeout(120000)});
+  const sqlRoot=process.env.ORACLE_SQL_ROOT||ordsRoot;
+  const destination=new URL(sqlRoot);if(destination.protocol!=='https:'||!destination.hostname.endsWith('.oraclecloudapps.com')||destination.username||destination.password||destination.search||destination.hash||!destination.pathname.endsWith('/'))throw new Error('Destino SQL Oracle inválido.');
+  const response=await fetch(sqlRoot+'_/sql',{method:'POST',headers:{'Content-Type':'application/sql',Authorization:'Basic '+Buffer.from(user+':'+password).toString('base64')},body:sql,signal:AbortSignal.timeout(120000)});
   if(!response.ok)throw new Error(`Oracle HTTPS respondió ${response.status}. No se modificó la configuración del navegador.`);
   const data=await response.json() as {items?:Array<{errorDetails?:string;resultSet?:{items:unknown[]};response?:unknown[]}>};
   const errors=data.items?.filter(item=>item.errorDetails);

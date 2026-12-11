@@ -1,0 +1,35 @@
+name: Respaldo cifrado y actividad de JOLIVIA
+on:
+  push:
+    branches: [main]
+    paths: ['database/**', 'scripts/**', 'apps/**', 'operational/**', '.github/workflows/oracle-backups.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '*/5 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: alliance-oracle-backups
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: vars.ALLIANCE_BACKUPS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ORACLE_USER: ${{ secrets.ORACLE_USER }}
+      ORACLE_PASSWORD_BASE64: ${{ secrets.ORACLE_PASSWORD_BASE64 }}
+      BACKUP_ENCRYPTION_KEY_BASE64: ${{ secrets.BACKUP_ENCRYPTION_KEY_BASE64 }}
+      ALLIANCE_BACKUP_GITHUB_TOKEN: ${{ secrets.ALLIANCE_BACKUP_GITHUB_TOKEN }}
+      BACKUP_REPOSITORY: devnnex/TC-DURVID-ALLIANCE-BACKUPS
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.3
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exportar, cifrar, verificar y confirmar
+        env:
+          FORCE_SNAPSHOT: ${{ github.event_name == 'push' && '--force' || '' }}
+        run: node --import ./node_modules/tsx/dist/loader.mjs scripts/backup-oracle.ts $FORCE_SNAPSHOT
