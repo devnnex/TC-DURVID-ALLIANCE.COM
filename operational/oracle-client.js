@@ -49,8 +49,8 @@ window.OracleDb = (() => {
       body: JSON.stringify({method, path, body, access_token: access,
         refresh_token: ['/auth/refresh','/auth/logout'].includes(path)?refreshAtStart:undefined, location_id: selectedLocation || (path.startsWith('/auth/login')?branch:locationId() || '')}),
       keepalive: path === '/auth/logout', signal: AbortSignal.timeout(path==='/auth/refresh'?5000:path==='/assistant/chat'?90000:45000)
-    });}catch(error){window.AllianceOffline?.connection(false);throw error;}window.AllianceOffline?.connection(response.ok);
-    if (!response.ok) throw Object.assign(new Error('El servidor respondió '+response.status+'. Intenta nuevamente.'),{status:response.status});
+    });}catch(error){window.AllianceOffline?.connection(false);throw new Error(['TimeoutError','AbortError'].includes(error.name)?'La conexión tardó demasiado. Intenta nuevamente.':'No se pudo conectar con el servicio. Comprueba tu conexión y vuelve a intentar en unos minutos.',{cause:error});}window.AllianceOffline?.connection(response.ok);
+    if (!response.ok) throw Object.assign(new Error(response.status===404||response.status>=500?'El servicio no está disponible en este momento. Vuelve a intentar en unos minutos.':'El servidor respondió '+response.status+'. Intenta nuevamente.'),{status:response.status});
     const result = await response.json();
     if(generation!==authGeneration&&path!=='/auth/refresh')throw Object.assign(new Error('La sesión se cerró.'),{status:401});
     if (result.status === 401 && retry && !path.startsWith('/auth/')) {await renew(false); return request(path, body, false, method, selectedLocation);}

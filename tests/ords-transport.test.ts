@@ -8,6 +8,14 @@ const values=new Map<string,string>();
 function setup(){values.clear();vi.stubGlobal('sessionStorage',{getItem:(k:string)=>values.get(k)||null,setItem:(k:string,v:string)=>values.set(k,v),removeItem:(k:string)=>values.delete(k)});vi.stubGlobal('window',{location:{protocol:'https:'}});}
 afterEach(()=>vi.unstubAllGlobals());
 describe('Cliente Oracle ORDS',()=>{
+  it.each([
+    [new TypeError('Failed to fetch'),503,'No se pudo conectar con el servicio'],
+    [new DOMException('Timed out','TimeoutError'),504,'La conexión tardó demasiado'],
+  ] as const)('traduce el fallo de conexión durante el login: %s',async(error,status,message)=>{
+    setup();vi.stubGlobal('fetch',vi.fn().mockRejectedValue(error));
+    const response=await fetchOrds(base,'/api/v1/auth/login',{method:'POST',body:JSON.stringify({business_slug:'tc-alliance',username:'tester',password:'incorrect'})});
+    expect(response.status).toBe(status);expect((await response.json()).error.message).toContain(message);expect(values.size).toBe(0);
+  });
   it('acepta la ruta del esquema y conserva HTTPS',()=>{
     expect(apiBaseUrl(base,{hostname:'owner.github.io',protocol:'https:'})).toBe(base);
     expect(()=>apiBaseUrl(base.replace('https:','http:'),{hostname:'owner.github.io',protocol:'https:'})).toThrow('HTTPS');
